@@ -1,0 +1,51 @@
+import AVFoundation
+
+/// Movies made on the spot, so the tests need no media files.
+nonisolated enum TestMovie {
+    /// Every frame is red in its upper half and blue in its lower half.
+    @concurrent
+    static func make(width: Int, height: Int, seconds: Int = 1) async throws -> URL {
+        let url = URL.temporaryDirectory.appending(path: "\(UUID()).mp4")
+        let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
+        let input = AVAssetWriterInput(
+            mediaType: .video,
+            outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: width, AVVideoHeightKey: height])
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: nil)
+        writer.add(input)
+        guard writer.startWriting() else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
+        writer.startSession(atSourceTime: .zero)
+
+        var frame: CVPixelBuffer?
+        CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_32BGRA, [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &frame)
+        guard let frame else { throw CocoaError(.fileWriteUnknown) }
+        CVPixelBufferLockBaseAddress(frame, [])
+        let rowLength = CVPixelBufferGetBytesPerRow(frame)
+        let bytes = CVPixelBufferGetBaseAddress(frame)!.assumingMemoryBound(to: UInt8.self)
+        for y in 0..<height {
+            for x in 0..<width {
+                let pixel = bytes + y * rowLength + x * 4
+                (pixel[0], pixel[1], pixel[2], pixel[3]) = y < height / 2 ? (0, 0, 255, 255) : (255, 0, 0, 255)
+            }
+        }
+        CVPixelBufferUnlockBaseAddress(frame, [])
+
+        for index in 0..<(seconds * 30) {
+            while !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(5)) }
+            adaptor.append(frame, withPresentationTime: CMTime(value: CMTimeValue(index), timescale: 30))
+        }
+        input.markAsFinished()
+        await writer.finishWriting()
+        if let error = writer.error { throw error }
+        return url
+    }
+}
+
+/// Waits for something to become true, giving up after a while.
+func eventually(within limit: Duration = .seconds(30), _ condition: () -> Bool) async -> Bool {
+    let deadline = ContinuousClock.now + limit
+    while !condition() {
+        guard ContinuousClock.now < deadline else { return false }
+        try? await Task.sleep(for: .milliseconds(50))
+    }
+    return true
+}
