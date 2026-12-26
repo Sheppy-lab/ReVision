@@ -2,13 +2,15 @@ name: Probe (temporary)
 
 on:
   workflow_dispatch:
+    inputs:
+      runners:
+        default: '["macos-26", "xcode-27"]'
 
 permissions:
   contents: read
 
 concurrency:
-  group: probe
-  cancel-in-progress: true
+  group: probe-${{ github.run_id }}
 
 jobs:
   probe:
@@ -16,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-26, xcode-27]
+        runner: ${{ fromJSON(inputs.runners) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     steps:
@@ -46,7 +48,7 @@ jobs:
       - name: Probe
         run: |
           xcrun simctl bootstatus "$DEVICE"
-          xcrun simctl install "$DEVICE" build/Build/Products/Debug-xrsimulator/ReVision.app
+          xcrun simctl install "$DEVICE" "$PWD/build/Build/Products/Debug-xrsimulator/ReVision.app"
           files=$(xcrun simctl get_app_container "$DEVICE" com.sheppylab.ReVision data)/Documents
           until [ -f demo/catalog.json ]; do sleep 1; done
           mkdir -p "$files"; cp demo/*.mp4 "$files"
