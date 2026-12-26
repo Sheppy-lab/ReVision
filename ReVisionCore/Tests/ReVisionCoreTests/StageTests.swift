@@ -322,21 +322,22 @@ struct StageTests {
         }
     }
 
-    /// Even if they have to wait until others are gone, and the window is back by then.
-    @Test func surroundingsThatAreStillToComeGoWithTheWindow() async {
+    /// Even if they have to wait until the last ones or the theater are gone, and the window is back by then.
+    @Test(arguments: [true, false]) func surroundingsThatAreStillToComeGoWithTheWindow(afterTheTheater: Bool) async {
         for moment in stride(from: 0.3, through: 3, by: 0.1) {  // earlier, the window isn't quite gone
             let headset = PretendHeadset(pace: .init(spaceGoes: 2))
             await headset.start()
-            headset.chooseSurroundings()
+            if afterTheTheater { headset.watchInTheater() } else { headset.chooseSurroundings() }
             await headset.pass(seconds: 10)
-            headset.turnOffSurroundings()
-            await headset.pass(seconds: 0.1)
+            headset.neglectNextClosing(isDeaf: true)
+            if afterTheTheater { headset.leave() } else { headset.turnOffSurroundings() }
+            await headset.pass(seconds: 2)
             headset.chooseSurroundings()
             await headset.pass(seconds: 0.1)
             headset.closeWindow(.main)
             await headset.pass(seconds: moment)
             headset.openFromHomeView()
-            await headset.pass(seconds: 10)
+            await headset.pass(seconds: 20)
             #expect(headset.whatIsOpen == ["main"] && headset.problems.isEmpty && headset.mishaps.isEmpty, "\(moment) s: \(headset)")
         }
     }

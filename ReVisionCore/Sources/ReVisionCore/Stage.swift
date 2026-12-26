@@ -134,9 +134,9 @@ public final class Stage {
     }
 
     public func closedWindow(name: String) {
-        guard windows.removeValue(forKey: name) != nil, windows.isEmpty, space != .theater else { return }
-        pause()  // Closing the last window ends the sound too, unless the picture is in the theater.
-        wantsBackdrop = false  // Nor should surroundings come that had to wait until others are gone.
+        guard windows.removeValue(forKey: name) != nil, windows.isEmpty else { return }
+        wantsBackdrop = false  // Some may still be waiting for the theater or other surroundings to close.
+        if space != .theater { pause() }  // Closing the last window ends the sound too, unless the picture is on the big screen.
     }
 
     public func openedSpace() {

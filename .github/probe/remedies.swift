@@ -21,11 +21,29 @@ extension TourTests {
         for (index, (title, endsWithCrown)) in visits.enumerated() {
             _ = enterTheater(with: title, in: app)
             picture("\(way)-\(index)-\(title)-\(endsWithCrown ? "crown" : "leave")", after: 7)
-            if endsWithCrown { XCUIDevice.shared.press(.home) } else { anything("Leave theater", in: app).tap() }
-            for _ in 0..<12 where !card("Sunset", in: app).exists {
-                if back(in: app).waitForExistence(timeout: 20) { back(in: app).tap() } else { app.otherElements["Video"].firstMatch.tap() }
-                _ = card("Sunset", in: app).waitForExistence(timeout: 3)
+            if endsWithCrown {
+                XCUIDevice.shared.press(.home)
+            } else {
+                // A paused video's controls stay, and so the Back button works.
+                app.buttons["Pause"].firstMatch.tap()
+                XCTAssert(app.buttons["Play"].firstMatch.waitForExistence(timeout: 60))
+                anything("Leave theater", in: app).tap()
             }
+            XCTAssert(playButton(in: app).wait(for: \.label, toEqual: "Play", timeout: 120))
+            open(back(in: app), toShow: card("Sunset", in: app))
         }
+        guard way == "asis" else { return }
+        // And while a video plays? The player hides its controls after five seconds, until someone taps the picture.
+        card("Sunset", in: app).tap()
+        let video = app.otherElements["Video"].firstMatch
+        XCTAssert(video.waitForExistence(timeout: 120))
+        Thread.sleep(forTimeInterval: 12)
+        for attempt in 1...6 where !card("Sunset", in: app).exists {
+            video.tap()
+            back(in: app).tap()
+            let hasWorked = card("Sunset", in: app).waitForExistence(timeout: 20)
+            print("BACK while playing, attempt \(attempt): \(hasWorked ? "worked" : "didn't work")")
+        }
+        picture("\(way)-back-while-playing")
     }
 }

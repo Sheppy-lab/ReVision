@@ -1045,7 +1045,7 @@ jobs:
         run: |
           walk() {  # <way> <test>
             TEST_RUNNER_WAY=$1 xcodebuild test-without-building -project ReVision.xcodeproj -scheme ReVision -destination "platform=visionOS Simulator,id=$DEVICE" \
-              -derivedDataPath build -only-testing:ReVisionUITests/TourTests/$2 | grep -E "error:|Test Case|^    t = .*(Tap|Press|Terminate)" || true
+              -derivedDataPath build -only-testing:ReVisionUITests/TourTests/$2 | grep -E "error:|Test Case|BACK|^    t = .*(Tap|Press|Terminate)" || true
           }
           walk "" test1PairAndSave
           for way in asis fresh destroy again spaces only full; do
