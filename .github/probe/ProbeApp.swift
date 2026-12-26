@@ -145,10 +145,37 @@ final class Bare {
         return entity
     }
 
+    /// Which way up the frames for the glow are.
+    private func read(_ name: String) async {
+        let reader = FrameReader()
+        for _ in 0..<100 {
+            if let frame = reader.nextFrame(of: player) {
+                CVPixelBufferLockBaseAddress(frame, .readOnly)
+                defer { CVPixelBufferUnlockBaseAddress(frame, .readOnly) }
+                let (start, row) = (CVPixelBufferGetBaseAddress(frame)!, CVPixelBufferGetBytesPerRow(frame))
+                func color(_ y: Int) -> String {
+                    let pixel = start + y * row + 8 * 4
+                    return [2, 1, 0].map { "\(pixel.load(fromByteOffset: $0, as: UInt8.self))" }.joined(separator: " ")
+                }
+                print("PROBE frame of \(name): top \(color(1)) middle \(color(9)) bottom \(color(16))")
+                break
+            }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        reader.stop()
+    }
+
     func run() async {
         root.position = [0, 1.4, -3]
+        show(screen(play(AVURLAsset(url: file("turned")))))
+        await shoot("20-turned", root, after: 6)
+        await read("the turned one")
+        let turned = VideoMaterial(avPlayer: play(AVURLAsset(url: file("turned"))))
+        show(ModelEntity(mesh: .generatePlane(width: 1.78, height: 1), materials: [turned]))
+        await shoot("21-turned-material", root, after: 6)
         show(screen(sunset))
         await shoot("01-flat", root, after: 6)
+        await read("the usual one")
         isFull = true
         await shoot("02-flat-full", root)
         effect = .dim(intensity: 1)
