@@ -58,11 +58,12 @@ struct TheaterSpace: View {
             showsScreen: model.space == .theater && playback.item != nil)
     }
 
-    private var surroundingsEffect: SurroundingsEffect? {
+    private var surroundingsEffect: SurroundingsEffect {
         let viewing = model.preferences.viewing
-        guard viewing.surroundings == .room, !model.isVideoAllAround else { return nil }
-        // The system wants to know how much of the room's light to leave, not how much to take away.
-        return .dim(intensity: Double(1 - viewing.dimming))
+        let dimming = viewing.surroundings == .room && !model.isVideoAllAround ? viewing.dimming : 0
+        // The system wants to know how much light to leave, not how much to take away. Where there's no room to dim, it
+        // has to be told to leave everything, or it darkens the picture.
+        return .dim(intensity: Double(1 - dimming))
     }
 
     private var nowPlaying: NowPlaying {

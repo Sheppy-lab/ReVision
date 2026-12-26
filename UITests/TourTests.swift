@@ -105,11 +105,12 @@ final class TourTests: XCTestCase {
 
     @MainActor
     func test4WatchAllAround() {
-        for (name, title) in [("180", "Swimming"), ("360", "Alone")] {
-            let app = launch()
-            _ = enterTheater(with: title, in: app)
-            picture(name, after: 6)
-        }
+        var app = launch()
+        _ = enterTheater(with: "Swimming", in: app)
+        XCTAssert(picture("180", after: 6)?.showsReef != false, "The reef should be all around")
+        app = launch()
+        _ = enterTheater(with: "Alone", in: app)
+        XCTAssert(picture("360", after: 6)?.showsDesert != false, "The desert should be all around")
     }
 
     // MARK: Getting around
@@ -220,15 +221,34 @@ private struct Sight {
         }
     }
 
-    /// Whether the demo's sunset is ahead: a deep blue sky over a bright orange horizon. Its glow by itself is paler.
+    private func average(columns: Range<Int>, rows: Range<Int>) -> Color {
+        let all = colors(columns: columns, rows: rows)
+        func average(_ channel: (Color) -> Double) -> Double { all.map(channel).reduce(0, +) / Double(all.count) }
+        return (average { $0.red }, average { $0.green }, average { $0.blue })
+    }
+
+    /// Whether the demo's sunset is ahead, as bright as it was drawn: a deep blue sky over an orange horizon. Its glow
+    /// by itself is paler.
     var showsSunset: Bool {
         let ahead = colors(columns: 20..<44, rows: 2..<26)
-        return ahead.contains { $0.blue > 75 && $0.blue > $0.red * 1.4 } && ahead.contains { $0.red > 165 && $0.red > $0.blue * 1.7 }
+        return ahead.contains { $0.blue > 75 && $0.blue > $0.red * 1.25 } && ahead.contains { $0.red > 200 && $0.red > $0.blue * 1.5 }
+    }
+
+    /// Whether the demo's reef is all around: bright blue water, out to the edge.
+    var showsReef: Bool {
+        let water = average(columns: 0..<10, rows: 4..<20)
+        return water.blue > 130 && water.blue > water.red * 1.5
+    }
+
+    /// Whether the demo's desert is all around: bright sand, out to the edge.
+    var showsDesert: Bool {
+        let sand = average(columns: 0..<14, rows: 24..<34)
+        return sand.red > 170 && sand.red > sand.blue * 1.7
     }
 
     /// How bright the corner of the room is, where neither windows nor the screen reach.
     var wall: Double {
-        let corner = colors(columns: 0..<4, rows: 0..<4)
-        return corner.map { $0.red + $0.green + $0.blue }.reduce(0, +) / Double(corner.count)
+        let corner = average(columns: 0..<4, rows: 0..<4)
+        return corner.red + corner.green + corner.blue
     }
 }

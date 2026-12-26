@@ -36,7 +36,7 @@ struct ProbeApp: App {
         ImmersiveSpace(id: SceneID.theater) {
             TheaterSpace().environment(model)
         }
-        .immersionStyle(selection: .constant(model.immersionStyle), in: .mixed, .full)
+        .immersionStyle(selection: .constant(model.immersionStyle), in: .mixed, .full, AppModel.allAround)
 
         ImmersiveSpace(id: "bare") {
             BareSpace(bare: bare)
@@ -85,10 +85,6 @@ struct ProbeWindow: View {
         print("PROBE theater: \(await openImmersiveSpace(id: SceneID.theater))")
         openWindow(id: SceneID.remote)
         await shoot("60-default", scene, after: 6)
-        preferences.viewing.dimming = 0
-        await shoot("61-no-dimming", scene)
-        preferences.viewing = ViewingSettings(glow: 1)
-        await shoot("62-full-glow", scene)
         preferences.viewing.surroundings = .void
         await shoot("63-void", scene)
         preferences.viewing.surroundings = .stars
@@ -97,13 +93,6 @@ struct ProbeWindow: View {
         await shoot("65-dusk", scene)
         preferences.viewing.apply(.frontRow)
         await shoot("66-front-row", scene)
-        preferences.viewing.surroundings = .room
-        await shoot("67-front-row-room", scene)
-        preferences.viewing = ViewingSettings()
-        await shoot("68-default-again", scene)
-        model.playback.togglePlaying()
-        preferences.viewing.curve = 0.5
-        await shoot("69-curved-while-paused", scene)
         model.playback.open(reef, at: 0)
         await shoot("70-reef", scene, after: 6)
         model.playback.open(desert, at: 0)
@@ -156,192 +145,33 @@ final class Bare {
         return entity
     }
 
-    private func smallOutput(_ attributes: [String: any Sendable]? = [
-        kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey as String: 32, kCVPixelBufferHeightKey as String: 18,
-    ]) -> AVPlayerItemVideoOutput { AVPlayerItemVideoOutput(pixelBufferAttributes: attributes) }
-
-    /// Calls something 15 times a second until it's cancelled, and says how often that gave a frame.
-    private func reading(_ name: String, _ read: @escaping @MainActor () -> Bool) -> Task<Void, Never> {
-        Task {
-            var count = 0
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(66))
-                if read() { count += 1 }
-            }
-            print("PROBE \(name) read \(count) frames")
-        }
-    }
-
-    private func read(_ output: AVPlayerItemVideoOutput) -> @MainActor () -> Bool {
-        {
-            let time = output.itemTime(forHostTime: CACurrentMediaTime())
-            return output.hasNewPixelBuffer(forItemTime: time) && output.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: nil) != nil
-        }
-    }
-
-    /// What colours the glow gets to see of an HDR video, with and without asking for ordinary ones.
-    private func hdrColors() async {
-        let size: [String: any Sendable] = [
-            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey as String: 32,
-            kCVPixelBufferHeightKey as String: 18,
-        ]
-        var ordinary = size
-        ordinary[AVVideoColorPropertiesKey] = [
-            AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2, AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
-            AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2,
-        ]
-        let outputs: [(String, AVPlayerItemVideoOutput)] = [
-            ("as attributes", AVPlayerItemVideoOutput(pixelBufferAttributes: size)), ("as settings", AVPlayerItemVideoOutput(outputSettings: size)),
-            ("in ordinary colours", AVPlayerItemVideoOutput(outputSettings: ordinary)),
-        ]
-        for (name, output) in outputs {
-            let player = AVPlayer(url: file("hdr"))
-            player.isMuted = true
-            player.currentItem?.add(output)
-            player.play()
-            var colors = "nothing"
-            for _ in 0..<50 where colors == "nothing" {
-                try? await Task.sleep(for: .milliseconds(100))
-                let time = output.itemTime(forHostTime: CACurrentMediaTime())
-                guard let frame = output.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: nil) else { continue }
-                CVPixelBufferLockBaseAddress(frame, .readOnly)
-                let (bytes, row) = (CVPixelBufferGetBaseAddress(frame)!.assumingMemoryBound(to: UInt8.self), CVPixelBufferGetBytesPerRow(frame))
-                colors = [4, 13].map { y in "\(bytes[y * row + 66]) \(bytes[y * row + 65]) \(bytes[y * row + 64])" }.joined(separator: " / ")
-                CVPixelBufferUnlockBaseAddress(frame, .readOnly)
-            }
-            print("PROBE hdr \(name): \(colors), meant to be 255 138 84 / 38 28 92 (\(String(describing: player.currentItem?.error)))")
-            player.pause()
-        }
-    }
-
     func run() async {
-        await hdrColors()
         root.position = [0, 1.4, -3]
         show(screen(sunset))
-        await shoot("01-bare", root, after: 6)
-
-        // What each way of dimming does to the room.
-        let effects: [(String, SurroundingsEffect)] = [
-            ("02-dim-1", .dim(intensity: 1)), ("03-dim-0.3", .dim(intensity: 0.3)), ("04-semi-dark", .semiDark), ("05-dark", .dark),
-            ("06-ultra-dark", .ultraDark), ("07-multiply-0.3", .colorMultiply(Color(white: 0.3))),
-        ]
-        for (name, effect) in effects {
-            self.effect = effect
-            await shoot(name, root, after: 2.5, quietly: true)
-        }
+        await shoot("01-flat", root, after: 6)
+        isFull = true
+        await shoot("02-flat-full", root)
+        effect = .dim(intensity: 1)
+        await shoot("03-flat-full-dim-1", root)
         effect = nil
+        await shoot("04-flat-full-nil-again", root)
 
-        // Who else can listen in without taking the picture away?
-        let withCaptions = sunset
-        withCaptions.currentItem?.add(AVPlayerItemLegibleOutput(mediaSubtypesForNativeRepresentation: []))
-        show(screen(withCaptions))
-        await shoot("11-captions-output", root)
-
-        let late = sunset
-        show(screen(late))
-        try? await Task.sleep(for: .seconds(4))
-        let lateOutput = smallOutput()
-        late.currentItem?.add(lateOutput)
-        var task = reading("12-late-output", read(lateOutput))
-        await shoot("12-late-output", root)
-        task.cancel()
-
-        let plain = sunset
-        let plainOutput = smallOutput(nil)
-        plain.currentItem?.add(plainOutput)
-        show(screen(plain))
-        task = reading("13-plain-output", read(plainOutput))
-        await shoot("13-plain-output", root)
-        task.cancel()
-
-        for (name, isCurved) in [("15-second-player", false), ("16-second-player-material", true)] {
-            let shown = sunset
-            let frames = FrameReader()
-            show(isCurved ? ModelEntity(mesh: .generatePlane(width: 1.78, height: 1), materials: [VideoMaterial(avPlayer: shown)]) : screen(shown))
-            task = reading(name) { frames.nextFrame(of: shown) != nil }
-            await shoot(name, root)
-            task.cancel()
-            frames.stop()
-        }
-
-        await immersive()
-        for child in Array(root.children) { child.removeFromParent() }
-        player.pause()
-    }
-
-    private func immersive() async {
         do {
-            let flat3D = try await PlayableAsset.make(from: file("reefdemo180"), layout: VideoLayout(eyes: .sideBySide))
-            show(screen(play(flat3D)) { $0.desiredViewingMode = .stereo })
-            await shoot("30-flat-3d", root)
             let reef = try await PlayableAsset.make(from: file("reefdemo180"), layout: VideoLayout(eyes: .sideBySide, shape: .dome180))
             let desert = try await PlayableAsset.make(from: file("desertde360"), layout: VideoLayout(shape: .sphere360))
-            show(screen(play(reef)) { $0.desiredImmersiveViewingMode = .portal })
-            await shoot("31-180-portal", root)
-            show(screen(play(desert)) { $0.desiredImmersiveViewingMode = .portal })
-            await shoot("32-360-portal", root)
-
-            isFull = true
             root.position = [0, 1.6, 0]
-            show(screen(play(reef)) { $0.desiredImmersiveViewingMode = .full; $0.desiredViewingMode = .stereo })
-            await shoot("33-180-full", root, after: 6)
-            show(screen(play(reef)) { $0.desiredImmersiveViewingMode = .full; $0.desiredViewingMode = .mono })
-            await shoot("34-180-full-mono", root)
-            show(screen(play(desert)) { $0.desiredImmersiveViewingMode = .full })
-            await shoot("35-360-full", root)
-            show(screen(play(AVURLAsset(url: try await Self.labelledFile(copying: file("desertde360"))))) { $0.desiredImmersiveViewingMode = .full })
-            await shoot("37-360-file", root)
-
             isProgressive = true
             show(screen(play(reef)) { $0.desiredImmersiveViewingMode = .progressive })
-            await shoot("40-180-progressive", root, after: 6)
+            await shoot("10-180-progressive", root, after: 6)
+            effect = .dim(intensity: 1)
+            await shoot("11-180-progressive-dim-1", root)
             show(screen(play(desert)) { $0.desiredImmersiveViewingMode = .progressive })
-            await shoot("41-360-progressive", root)
-            isProgressive = false
-
-            let ball = ModelEntity(mesh: .generateSphere(radius: 20), materials: [VideoMaterial(avPlayer: play(AVURLAsset(url: file("desertde360"))))])
-            ball.scale.x = -1
-            show(ball)
-            await shoot("38-360-own-ball", root)
+            await shoot("12-360-progressive-dim-1", root)
         } catch {
             print("PROBE immersive failed: \(error)")
         }
-    }
-
-    /// The same video, with its labels in the file itself.
-    @concurrent
-    private nonisolated static func labelledFile(copying original: URL) async throws -> URL {
-        let track = try await PlayableAsset.make(from: original, layout: VideoLayout(shape: .sphere360)).loadTracks(withMediaType: .video)[0]
-        let format = try await track.load(.formatDescriptions)[0]
-        let target = URL.temporaryDirectory.appending(path: "\(UUID()).mov")
-        let reader = try AVAssetReader(asset: AVURLAsset(url: original))
-        let source = try await reader.asset.loadTracks(withMediaType: .video)[0]
-        let output = AVAssetReaderTrackOutput(track: source, outputSettings: nil)
-        reader.add(output)
-        let writer = try AVAssetWriter(outputURL: target, fileType: .mov)
-        let input = AVAssetWriterInput(mediaType: .video, outputSettings: nil, sourceFormatHint: format)
-        writer.add(input)
-        reader.startReading()
-        writer.startWriting()
-        writer.startSession(atSourceTime: .zero)
-        while let sample = output.copyNextSampleBuffer() {
-            while !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(5)) }
-            guard CMSampleBufferGetNumSamples(sample) > 0 else { continue }
-            var count = 0
-            CMSampleBufferGetSampleTimingInfoArray(sample, entryCount: 0, arrayToFill: nil, entriesNeededOut: &count)
-            var timing = [CMSampleTimingInfo](repeating: .invalid, count: count)
-            CMSampleBufferGetSampleTimingInfoArray(sample, entryCount: count, arrayToFill: &timing, entriesNeededOut: nil)
-            var sizes = [CMSampleBufferGetTotalSampleSize(sample)]
-            var relabelled: CMSampleBuffer?
-            CMSampleBufferCreateReady(
-                allocator: nil, dataBuffer: CMSampleBufferGetDataBuffer(sample), formatDescription: format, sampleCount: CMSampleBufferGetNumSamples(sample),
-                sampleTimingEntryCount: count, sampleTimingArray: &timing, sampleSizeEntryCount: 1, sampleSizeArray: &sizes, sampleBufferOut: &relabelled)
-            if let relabelled, !input.append(relabelled) { break }
-        }
-        input.markAsFinished()
-        await writer.finishWriting()
-        if let error = writer.error { throw error }
-        return target
+        for child in Array(root.children) { child.removeFromParent() }
+        player.pause()
     }
 }
 
