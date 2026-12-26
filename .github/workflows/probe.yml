@@ -101,49 +101,50 @@ jobs:
             -derivedDataPath build -only-testing:ReVisionTests/TheaterTests | grep -E "error:|✔|✘|\*\* " || true
 
   calm:
-    name: What keeps the simulator busy (xcode-27)
+    name: What keeps the simulator busy (${{ matrix.runner }})
     if: contains(inputs.parts, 'calm')
-    runs-on: xcode-27
-    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(inputs.runners) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
     steps:
-      - name: Start a simulator
+      - uses: actions/checkout@v5
+      - name: As it is
         run: |
-          sysctl hw.ncpu hw.memsize vm.swapusage
           device=$(xcrun simctl list devices available | grep -E '^ +Apple Vision Pro' | tail -1 | grep -oE '[0-9A-F]{8}-[0-9A-F-]{27}' || true)
           [ -n "$device" ] || device=$(xcrun simctl create 'Apple Vision Pro' 'Apple Vision Pro')
           echo "DEVICE=$device" >> "$GITHUB_ENV"
-          xcrun simctl bootstatus "$device" -b | tail -2
-      - name: Look at what's busy
+          date +%T; uptime; python3 .github/probe/threads.py 15
+          SECONDS=0; xcrun simctl bootstatus "$device" -b | tail -1; echo "=== started within $SECONDS seconds"
+          for _ in 1 2 3; do date +%T; uptime; python3 .github/probe/threads.py 70; sleep 75; done
+          xcrun simctl spawn "$device" launchctl list > running.txt
+          echo "=== $(wc -l < running.txt) services, $(awk '$1 != "-"' running.txt | wc -l) of them running:"
+          awk '$1 != "-" {print $3}' running.txt | sed 's/com.apple.//' | sort | paste -sd' ' -
+          xcrun simctl spawn "$device" launchctl disable system/com.apple.newsd
+          data=~/Library/Developer/CoreSimulator/Devices/$device/data
+          find "$data" -name "disabled*.plist" 2>/dev/null | while read -r file; do echo "$file"; plutil -p "$file"; done
+          xcrun simctl shutdown "$device"
+      - name: Without what the app never touches
         run: |
-          cat > look.sh <<'END'
-          echo "=== $1"; date +%T; uptime; sysctl vm.swapusage; memory_pressure | tail -1; echo "$(ps -A | wc -l) processes"
-          ps -Aceo pcpu,rss,comm -r | head -14
-          # Whatever keeps restarting has had many process numbers.
-          for _ in $(seq 1 12); do ps -Aceo pid,comm; sleep 5; done | sort -u | awk '{$1 = ""; print}' | sort | uniq -c | sort -rn | awk '$1 > 2' | head -30
+          root=$(xcrun simctl list runtimes -j | python3 -c 'import json, sys; print([r for r in json.load(sys.stdin)["runtimes"] if r["identifier"].startswith("com.apple.CoreSimulator.SimRuntime.xrOS")][-1]["runtimeRoot"])')
+          ls "$root/System/Library/LaunchDaemons" "$root/System/Library/LaunchAgents" 2>/dev/null | grep plist | sed 's/.plist$//' | sort -u > all.txt
+          pattern='siri|assistant|intelligence|parsec|suggest|proactive|duet|spotlight|knowledge|news|weather|stocks|photo|mediaanalysis|health|homed|homekit|family|cloud|bird|maps|navd|geod|findmy|passd|wallet|appstore|itunes|commerce|amp|music|podcast|mail|calendar|remind|contacts|notes|imagent|identityservices|facetime|callservices|telephony|commcenter|rapport|sharingd|tips|feedback|diagnostic|analytics|aggregate|reportcrash|triald|mobileasset|softwareupdate|translation|speech|textunderstanding|linkd|contextservice|chronod|safari|adservices|adprivacy|managed|mdm|remotemanagement|apsd|biome|setstore|screentime|usagetracking|journal|fitness|sleep|games|gamed|donotdisturb|sirittsd|corespeech|fedstats|dprivacy|privacyaccounting|searchd|ctkd|akd|accountsd|promotedcontent|relevance|recents|financed|nearby'
+          grep -iE "$pattern" all.txt > off.txt; echo "=== $(wc -l < off.txt) of $(wc -l < all.txt) off"; sed 's/com.apple.//' off.txt | paste -sd' ' -
+          xcrun simctl erase "$DEVICE"
+          folder=~/Library/Developer/CoreSimulator/Devices/$DEVICE/data/private/var/db/com.apple.xpc.launchd
+          mkdir -p "$folder"
+          python3 - "$folder/disabled.plist" <<'END'
+          import plistlib, sys
+          plistlib.dump({label.strip(): True for label in open("off.txt")}, open(sys.argv[1], "wb"))
           END
-          bash look.sh "just started"
-          sleep 60
-          bash look.sh "three minutes later"
-          echo "=== crash reports"
-          ls ~/Library/Logs/DiagnosticReports 2>/dev/null | sed -E 's/-20[0-9]{2}-.*//' | sort | uniq -c | sort -rn | head -30
-          newest=$(ls -t ~/Library/Logs/DiagnosticReports/*managedapp* 2>/dev/null | head -1); [ -z "$newest" ] || head -c 3000 "$newest"
-          echo; echo "=== services that ended badly"
-          xcrun simctl spawn "$DEVICE" launchctl list | awk '$2 != 0' | head -80
-          echo "=== labels"
-          xcrun simctl spawn "$DEVICE" launchctl list | grep -iE "managedapp|automationmode|diagnostic|chronod|widget|spotlight|news|reportcrash" | head -40
-      - name: Switch the busiest ones off
-        run: |
-          sudo mdutil -a -i off | tail -2 || true
-          for name in managedappdistributiond automationmode chronod newsd ReportCrash; do
-            for label in $(xcrun simctl spawn "$DEVICE" launchctl list | awk '{print $3}' | grep -i "$name"); do
-              for domain in system "user/$(id -u)" "gui/$(id -u)" user/0; do
-                if out=$(xcrun simctl spawn "$DEVICE" launchctl bootout "$domain/$label" 2>&1); then echo "off: $domain/$label"; break; else echo "no: $domain/$label: $out"; fi
-              done
-            done
-          done
-          bash look.sh "right after"
-          sleep 60
-          bash look.sh "three minutes after"
+          SECONDS=0; xcrun simctl bootstatus "$DEVICE" -b | tail -1; echo "=== started within $SECONDS seconds"
+          for _ in 1 2 3; do date +%T; uptime; python3 .github/probe/threads.py 70; sleep 75; done
+          xcrun simctl spawn "$DEVICE" launchctl list > running.txt
+          echo "=== $(wc -l < running.txt) services, $(awk '$1 != "-"' running.txt | wc -l) of them running:"
+          awk '$1 != "-" {print $3}' running.txt | sed 's/com.apple.//' | sort | paste -sd' ' -
+          xcrun simctl spawn "$DEVICE" launchctl print-disabled system | head -20
 
   bonjour:
     name: Can the app find the Mac (${{ matrix.runner }}, ${{ matrix.copy }})
