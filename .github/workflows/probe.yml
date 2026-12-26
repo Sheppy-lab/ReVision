@@ -84,6 +84,134 @@ jobs:
             echo "END PICTURE"
           done
 
+  crash:
+    name: Leave the theater like the test does (${{ matrix.runner }}, ${{ matrix.commit }})
+    if: contains(inputs.parts, 'crash')
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(inputs.runners) }}
+        commit: [HEAD, 6e68a74]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - run: brew install ffmpeg
+      - name: Get ready
+        run: |
+          python3 companion/tests/demo_videos.py demo &
+          FAKE_CATALOG=$PWD/demo/catalog.json python3 companion/tests/serve_for_tests.py 8733 > companion.log 2>&1 &
+          python3 .github/screenshots.py screenshots > /dev/null 2>&1 &
+          device=$(xcrun simctl list devices available | grep -E '^ +Apple Vision Pro' | tail -1 | grep -oE '[0-9A-F]{8}-[0-9A-F-]{27}' || true)
+          [ -n "$device" ] || device=$(xcrun simctl create 'Apple Vision Pro' 'Apple Vision Pro')
+          echo "DEVICE=$device" >> "$GITHUB_ENV"
+      - name: Build
+        run: |
+          git checkout ${{ matrix.commit }} -- App UITests
+          set -o pipefail
+          xcodebuild build-for-testing -project ReVision.xcodeproj -scheme ReVision -destination "platform=visionOS Simulator,id=$DEVICE" \
+            -derivedDataPath build | grep -E "error:|warning:|\*\* " | sort -u | tee build.log || { grep "error:" build.log | sed -E 's/^.*\/(App|AppTests|UITests)\//::error::\1\//'; exit 1; }
+      - name: Start the simulator
+        run: |
+          xcrun simctl bootstatus "$DEVICE" -b | tail -1
+          for service in managedappdistributiond dt.AutomationModeUI; do
+            xcrun simctl spawn "$DEVICE" launchctl bootout "system/com.apple.$service" || true
+          done
+      - name: Walk through the app
+        run: |
+          run_tests() {
+            xcodebuild test-without-building -project ReVision.xcodeproj -scheme ReVision -destination "platform=visionOS Simulator,id=$DEVICE" \
+              -derivedDataPath build "$@" | grep -E "error:|Test Case" || true
+          }
+          run_tests -only-testing:ReVisionUITests/TourTests/test1PairAndSave
+          run_tests -only-testing:ReVisionUITests/TourTests/test3WatchInTheTheater -test-iterations 4 -run-tests-until-failure
+      - name: Why
+        if: always()
+        run: |
+          ls -la ~/Library/Logs/DiagnosticReports | tail -30
+          shopt -s nullglob
+          python3 .github/probe/crash.py ~/Library/Logs/DiagnosticReports/ReVision-*.ips ~/Library/Logs/DiagnosticReports/ReVision_*.ips
+          xcrun simctl spawn "$DEVICE" log show --last 40m --style compact \
+            --predicate 'eventMessage CONTAINS "com.sheppylab.ReVision" AND (eventMessage CONTAINS "xited" OR eventMessage CONTAINS "erminat" OR eventMessage CONTAINS "SIG")' \
+            | cut -c1-330 | tail -60
+      - name: Print small copies of the screenshots
+        if: always()
+        run: |
+          shopt -s nullglob
+          for text in screenshots/*.txt; do echo "TEXT $(basename "$text" .txt)"; cat "$text"; echo; done
+          for picture in screenshots/*.png; do
+            sips --resampleHeightWidthMax 900 -s format jpeg -s formatOptions 45 "$picture" --out small.jpg > /dev/null
+            echo "PICTURE $(basename "$picture" .png)"
+            base64 -b 4000 -i small.jpg
+            echo "END PICTURE"
+          done
+
+  leaving:
+    name: Leave the theater from everywhere (${{ matrix.runner }})
+    if: contains(inputs.parts, 'leaving')
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(inputs.runners) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - run: brew install ffmpeg
+      - name: Get ready
+        run: |
+          python3 companion/tests/demo_videos.py demo &
+          FAKE_CATALOG=$PWD/demo/catalog.json python3 companion/tests/serve_for_tests.py 8733 > companion.log 2>&1 &
+          python3 .github/screenshots.py screenshots > /dev/null 2>&1 &
+          device=$(xcrun simctl list devices available | grep -E '^ +Apple Vision Pro' | tail -1 | grep -oE '[0-9A-F]{8}-[0-9A-F-]{27}' || true)
+          [ -n "$device" ] || device=$(xcrun simctl create 'Apple Vision Pro' 'Apple Vision Pro')
+          echo "DEVICE=$device" >> "$GITHUB_ENV"
+      - name: Build
+        run: |
+          cp .github/probe/ProbeApp.swift App/ReVisionApp.swift
+          cp .github/probe/CrownTests.swift UITests/TourTests.swift
+          set -o pipefail
+          xcodebuild build-for-testing -project ReVision.xcodeproj -scheme ReVision -destination "platform=visionOS Simulator,id=$DEVICE" \
+            -derivedDataPath build | grep -E "error:|warning:|\*\* " | sort -u | tee build.log || { grep "error:" build.log | sed -E 's/^.*\/(App|AppTests|UITests)\//::error::\1\//'; exit 1; }
+      - name: Start the simulator
+        run: |
+          xcrun simctl bootstatus "$DEVICE" -b | tail -1
+          for service in managedappdistributiond dt.AutomationModeUI; do
+            xcrun simctl spawn "$DEVICE" launchctl bootout "system/com.apple.$service" || true
+          done
+      - name: Leave
+        run: |
+          xcrun simctl install "$DEVICE" "$(find "$PWD/build/Build/Products" -maxdepth 2 -name ReVision.app | head -1)"
+          files=$(xcrun simctl get_app_container "$DEVICE" com.sheppylab.ReVision data)/Documents
+          until [ -f demo/catalog.json ]; do sleep 1; done
+          mkdir -p "$files"; cp demo/sunsetdemo1.mp4 "$files"
+          for number in 7 6 5 4 3 2 1 0 7 7; do
+            perl -e 'alarm 150; exec @ARGV' xcrun simctl launch --console-pty "$DEVICE" com.sheppylab.ReVision leaving $number 2>&1 | grep -E "PROBE|atal|rror" | cut -c1-600 || true
+            xcrun simctl terminate "$DEVICE" com.sheppylab.ReVision 2>/dev/null || true
+          done
+      - name: Why
+        if: always()
+        run: |
+          ls -la ~/Library/Logs/DiagnosticReports | tail -30
+          shopt -s nullglob
+          python3 .github/probe/crash.py ~/Library/Logs/DiagnosticReports/ReVision-*.ips ~/Library/Logs/DiagnosticReports/ReVision_*.ips
+          xcrun simctl spawn "$DEVICE" log show --last 40m --style compact \
+            --predicate 'eventMessage CONTAINS "com.sheppylab.ReVision" AND (eventMessage CONTAINS "xited" OR eventMessage CONTAINS "erminat" OR eventMessage CONTAINS "SIG")' \
+            | cut -c1-330 | tail -60
+      - name: Print small copies of the screenshots
+        if: always()
+        run: |
+          shopt -s nullglob
+          for text in screenshots/*.txt; do echo "TEXT $(basename "$text" .txt)"; cat "$text"; echo; done
+          for picture in screenshots/*.png; do
+            sips --resampleHeightWidthMax 900 -s format jpeg -s formatOptions 45 "$picture" --out small.jpg > /dev/null
+            echo "PICTURE $(basename "$picture" .png)"
+            base64 -b 4000 -i small.jpg
+            echo "END PICTURE"
+          done
+
   old-way:
     name: Does the test notice (macos-26)
     if: contains(inputs.parts, 'old-way')

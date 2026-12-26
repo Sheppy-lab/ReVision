@@ -113,6 +113,10 @@ enum Script {
         Task {
             if ProcessInfo.processInfo.arguments.contains("crown") {
                 await crown(model)
+            } else if ProcessInfo.processInfo.arguments.contains("leaving") {
+                await leaving(model)
+                log("done")
+                exit(0)
             } else {
                 await run(model)
                 log("done")
@@ -164,6 +168,28 @@ enum Script {
             sent = lines.count
             await send("log-\(way)", lines.joined(separator: "\n"))
         }
+    }
+
+    /// Leaves the theater from one kind of surroundings, with the video running or over.
+    private static func leaving(_ model: AppModel) async {
+        guard let number = Int(ProcessInfo.processInfo.arguments.last ?? ""), let sunset = await ready("sunsetdemo1", VideoLayout(), model)
+        else { return log("nothing to do") }
+        let surroundings = ([.room, .void, .stars, .dusk] as [ViewingSettings.Surroundings])[number / 2]
+        let isOver = number % 2 == 1
+        var viewing = ViewingSettings(width: 13, distance: 8, elevation: 8, curve: 0.6)
+        viewing.surroundings = surroundings
+        model.preferences.viewing = viewing
+        let name = "\(40 + number)-\(surroundings)-\(isOver ? "over" : "playing")"
+        log("--- \(name)")
+        model.play(sunset, inTheater: true)
+        try? await Task.sleep(for: .seconds(10))
+        if isOver {
+            model.playback.seek(to: model.playback.duration - 1)
+            try? await Task.sleep(for: .seconds(5))
+        }
+        state(model)
+        model.leaveTheater()
+        await shoot(name, after: 10, model)
     }
 
     private static func run(_ model: AppModel) async {

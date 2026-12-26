@@ -41,6 +41,25 @@ jobs:
           python3 companion/tests/demo_videos.py demo &  # done long before the app is built
           FAKE_CATALOG=$PWD/demo/catalog.json python3 companion/tests/serve_for_tests.py 8733 > companion.log 2>&1 &
           python3 .github/screenshots.py screenshots > /dev/null 2>&1 &
+      # The first time an app looks around the local network, macOS asks about it on the Mac's own screen. Until someone
+      # answers, the app doesn't find the companion.
+      - name: Answer for whoever sits at the Mac
+        run: |
+          osascript <<'END' > answers.log 2>&1 &
+          repeat
+            try
+              tell application "System Events" to tell process "UserNotificationCenter"
+                repeat with question in windows
+                  if exists button "Allow" of question then
+                    log (value of static text 1 of question as text)
+                    click button "Allow" of question
+                  end if
+                end repeat
+              end tell
+            end try
+            delay 5
+          end repeat
+          END
       # Now and then a fresh Mac has no simulators yet.
       - name: Find a simulator
         run: |

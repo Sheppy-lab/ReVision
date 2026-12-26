@@ -44,7 +44,7 @@ You need a Mac with [Homebrew](https://brew.sh) and Xcode 26 or later, on the sa
 
 3. **Install the app.** Open `ReVision.xcodeproj`. Under the ReVision target's Signing & Capabilities, choose your team. If Xcode says the bundle identifier is taken, change it to something of your own. Pick your Vision Pro as the destination and press Run.
 
-4. **Pair them.** In ReVision, open Settings, choose your Mac and type the code.
+4. **Pair them.** In ReVision, open Settings. Vision Pro asks whether ReVision may find devices on your local network. Allow it, then choose your Mac and type the code.
 
 With a free Apple Account, the installed app stops opening after seven days, and you can have three such apps at a time. Press Run in Xcode again to renew it; your saved videos stay.
 
