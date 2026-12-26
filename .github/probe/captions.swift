@@ -3,7 +3,10 @@ extension TourTests {
     @MainActor func test7CaptionsMenu() {
         let app = launch()
         _ = enterTheater(with: "Sunset", in: app)
-        expectCaptions(on: false, in: app)
+        let captions = anything("Captions", in: app)
+        XCTAssert(captions.wait(for: \.isEnabled, toEqual: true, timeout: 120))
+        print("MENU 0 captions are \(captions.value ?? "nothing") at first")
+        if captions.value as? String == "1" { captions.tap() }
         app.buttons["Pause"].firstMatch.tap()
         XCTAssert(app.buttons["Play"].firstMatch.waitForExistence(timeout: 60))
         leaveTheater(in: app, picture: "menu-0")
@@ -25,7 +28,9 @@ extension TourTests {
 
     /// Opens the menu, tells what's selected in it, and picks one of these.
     @MainActor private func choose(_ names: [String], step: String, in app: XCUIApplication) {
-        app.descendants(matching: .any)["UIA.LinearMediaKit.MoreMenu.more-menu-selection"].firstMatch.tap()
+        let more = app.descendants(matching: .any)["UIA.LinearMediaKit.MoreMenu.more-menu-selection"].firstMatch
+        if !more.waitForExistence(timeout: 30) { picture("menu-\(step)-missing", describing: app) }
+        more.tap()
         let subtitles = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Subtitles' OR label BEGINSWITH 'Captions'")).firstMatch
         XCTAssert(subtitles.waitForExistence(timeout: 60))
         subtitles.tap()

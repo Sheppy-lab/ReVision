@@ -1,0 +1,7 @@
+breakpoint set -s MediaAccessibility -r "Set|Save|Push|Pop" -G true -C "script print('WHO tells the system')" -C "register read x0 x1 x2" -C "bt 24"
+breakpoint set -n "-[AVPlayerItem selectMediaOption:inMediaSelectionGroup:]" -G true -C "script print('WHO selects')" -C "expression -l objc -O -- (id)$x2" -C "bt 24"
+breakpoint set -n "-[AVPlayerItem selectMediaOptionAutomaticallyInMediaSelectionGroup:]" -G true -C "script print('WHO selects automatically')" -C "bt 24"
+breakpoint set -n "-[AVPlayer setAppliesMediaSelectionCriteriaAutomatically:]" -G true -C "script print('WHO sets whether criteria apply')" -C "register read x2" -C "bt 24"
+breakpoint set -n "-[AVPlayer setMediaSelectionCriteria:forMediaCharacteristic:]" -G true -C "script print('WHO sets criteria')" -C "expression -l objc -O -- (id)$x2" -C "bt 24"
+breakpoint list
+process continue

@@ -51,9 +51,10 @@ edit("App/AppModel.swift", ("import SwiftUI\n", "import SwiftUI\nimport os\n"), 
             await wait(10)
         }
         preferences.showsCaptions = false
-        await until { library.items.contains { $0.title.hasPrefix("Sunset") } }
+        let title = ProcessInfo.processInfo.environment["TITLE"] ?? "Sunset"
+        await until { library.items.contains { $0.title.hasPrefix(title) } }
         await wait(5)
-        guard let item = library.items.first(where: { $0.title.hasPrefix("Sunset") }) else { return }
+        guard let item = library.items.first(where: { $0.title.hasPrefix(title) }) else { return }
         play(item, fromStart: true)
         await until { playback.isPlaying }
         await wait(12)
@@ -102,17 +103,49 @@ edit("App/Player/Playback.swift", ("import AVFoundation\n", "import AVFoundation
         let media = item.currentMediaSelection
         let selected = media.selectedMediaOption(in: captions.group)
         let what = selected.map { "\\($0.displayName)\\($0 == captions.option ? "" : " (not ours)")\\($0.hasMediaCharacteristic(.containsOnlyForcedSubtitles) ? " (forced only)" : "")" } ?? "nothing"
-        return "selected \\(what), automatic \\(media.mediaSelectionCriteriaCanBeAppliedAutomatically(to: captions.group)), heard \\(caption ?? "nothing"), preference \\(preferences.showsCaptions), system \\(MACaptionAppearanceGetDisplayType(.user).rawValue), playing \\(isPlaying)"
+        return "selected \\(what), automatic \\(media.mediaSelectionCriteriaCanBeAppliedAutomatically(to: captions.group)), heard \\(caption ?? "nothing"), preference \\(preferences.showsCaptions), system \\(MACaptionAppearanceGetDisplayType(.user).rawValue), volume \\(AVAudioSession.sharedInstance().outputVolume)\\(player.isMuted ? " muted" : ""), playing \\(isPlaying)"
+    }
+
+    static let variant = ProcessInfo.processInfo.environment["VARIANT"] ?? ""
+
+    private func selectionChanged() {
+        Logger().notice("CAPTIONS changed: \\(self.captionState, privacy: .public)")
+        guard Self.variant.contains("reassert"), let captions, let current = player.currentItem, corrections < 15 else { return }
+        let selected = current.currentMediaSelection.selectedMediaOption(in: captions.group)
+        guard (selected.map { !$0.hasMediaCharacteristic(.containsOnlyForcedSubtitles) } ?? false) != preferences.showsCaptions else { return }
+        corrections += 1
+        Logger().notice("CAPTIONS puts that right, number \\(self.corrections, privacy: .public)")
+        selectCaptions()
     }
 """), ("""            self.captions = captions
 """, """            self.captions = captions
+            Logger().notice("CAPTIONS sound: \\(String(describing: language), privacy: .public)")
             for option in captions?.group.options ?? [] {
                 Logger().notice("CAPTIONS option \\(option.displayName, privacy: .public), language \\(option.extendedLanguageTag ?? "none", privacy: .public), forced only \\(option.hasMediaCharacteristic(.containsOnlyForcedSubtitles), privacy: .public), default \\(option == captions?.group.defaultOption, privacy: .public)")
             }
 """), ("""        guard let captions, let current = player.currentItem else { return }
-        let selected = """, """        guard let captions, let current = player.currentItem else { return }
+        let selected = """, """        guard let captions, let current = player.currentItem, !Self.variant.contains("reassert") else { return }
         Logger().notice("CAPTIONS taking over the choice")
-        let selected = """))
+        let selected = """), ("""        player.appliesMediaSelectionCriteriaAutomatically = false
+""", """        player.appliesMediaSelectionCriteriaAutomatically = Self.variant.contains("auto")
+        NotificationCenter.default.addObserver(forName: AVPlayerItem.mediaSelectionDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.selectionChanged() }
+        }
+"""), ("""    @ObservationIgnored private var isLoading = false
+""", """    @ObservationIgnored private var isLoading = false
+    @ObservationIgnored private var corrections = 0
+"""), ("""            let picture = try await asset""", """            let language = try? await asset.loadTracks(withMediaType: .audio).first?.load(.languageCode, .extendedLanguageTag)
+            let picture = try await asset"""), ("""        guard let captions else { return }
+        player.currentItem?.select(""", """        guard let captions else { return }
+        if Self.variant.contains("tell") { MACaptionAppearanceSetDisplayType(.user, showsCaptions ? .alwaysOn : .forcedOnly) }
+        player.currentItem?.select("""))
+edit("companion/tests/fake_ytdlp.py", (""""language=eng", str(path)]""", """"language=eng", *(["-metadata:s:a:0", "language=eng"] if video_id == "auroraedemo" else []), str(path)]"""))
+edit("UITests/TourTests.swift", ("""        let app = XCUIApplication()
+        app.launch()
+""", """        let app = XCUIApplication()
+        app.launchEnvironment["VARIANT"] = ProcessInfo.processInfo.environment["VARIANT"] ?? ""
+        app.launch()
+"""))
 edit("App/Theater/RemoteWindow.swift", ("import SwiftUI\n", "import SwiftUI\nimport os\n"), ("""        .fixedSize(horizontal: false, vertical: true)  // the window grows only as far as this could shrink
 """, """        .fixedSize(horizontal: false, vertical: true)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { Logger().notice("CAPTIONS height of the remote's content \\(Double($0), privacy: .public)") }
