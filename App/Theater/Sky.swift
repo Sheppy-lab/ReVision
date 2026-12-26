@@ -4,6 +4,9 @@ import UIKit
 
 /// The places a video can be watched in. All of them are drawn in code, so they take no space.
 enum Sky {
+    /// What's see-through is drawn in this group's order: first the stars, then the glow around the screen.
+    static let light = ModelSortGroup(depthPass: nil)
+
     static func entity(for surroundings: ViewingSettings.Surroundings) -> Entity? {
         switch surroundings {
         case .room, .void:
@@ -35,7 +38,9 @@ enum Sky {
             var material = UnlitMaterial(applyPostProcessToneMap: false)
             material.color = .init(tint: kind.color, texture: .init(dot))
             material.blending = .transparent(opacity: .init(floatLiteral: Float(brightness)))
-            sky.addChild(ModelEntity(mesh: mesh, materials: [material]))
+            let layer = ModelEntity(mesh: mesh, materials: [material])
+            layer.components.set(ModelSortGroupComponent(group: light, order: 0))
+            sky.addChild(layer)
         }
         return sky
     }

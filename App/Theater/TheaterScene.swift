@@ -45,6 +45,7 @@ final class TheaterScene {
 
     init() {
         root.addChild(mount)
+        glow.components.set(ModelSortGroupComponent(group: Sky.light, order: 1))
         mount.addChild(glow)
         mount.addChild(caption)
     }
@@ -242,6 +243,7 @@ final class TheaterScene {
         let strength = arrangement?.viewing.glow ?? 0
         material.color = .init(tint: .white, texture: glowTexture.map { .init($0) })
         material.blending = .transparent(opacity: .init(floatLiteral: glowTexture == nil ? 0 : strength))
+        material.writesDepth = false  // light doesn't hide what's behind it
         return material
     }
 }

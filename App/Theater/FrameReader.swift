@@ -11,7 +11,6 @@ final class FrameReader {
 
     init() {
         player.isMuted = true
-        player.allowsExternalPlayback = false
         player.appliesMediaSelectionCriteriaAutomatically = false
     }
 
