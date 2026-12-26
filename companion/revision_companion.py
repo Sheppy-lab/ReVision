@@ -970,8 +970,18 @@ def advertise(name: str, hostname: str, port: int) -> Optional[subprocess.Popen]
     """Announces the companion with Bonjour so the headset can find it without typing an address."""
     if not ON_MAC:
         return None
-    command = ["dns-sd", "-R", name, SERVICE_TYPE, "local", str(port), f"host={hostname}", f"port={port}"]
-    return subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return run_alongside(["dns-sd", "-R", name, SERVICE_TYPE, "local", str(port), f"host={hostname}", f"port={port}"])
+
+
+def run_alongside(command: list) -> subprocess.Popen:
+    """Runs a program for as long as this one lives, even if this one crashes or is forced to quit.
+
+    The shell around it waits on a pipe from here, and that closes in every case.
+    """
+    script = '"$@" & read -r _; kill $!'
+    return subprocess.Popen(
+        ["/bin/sh", "-c", script, "sh", *command], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL, start_new_session=True)
 
 
 def data_folder() -> Path:
@@ -1041,7 +1051,7 @@ def main() -> int:
     finally:
         server.jobs.stop_all()
         if announcement:
-            announcement.terminate()
+            announcement.communicate()  # closes the pipe it waits on
     return 0
 
 

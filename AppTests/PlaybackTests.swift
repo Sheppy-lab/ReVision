@@ -36,9 +36,9 @@ struct PlaybackTests {
         _ = try await open(seconds: 60)
         playback.togglePlaying()
         #expect(await eventually { !playback.isPlaying })
-        let start = playback.time
+        let (start, jumps) = (playback.time, playback.jumps)
         for _ in 0..<3 { playback.skip(by: 10) }
-        #expect(await eventually { playback.jumps == 3 })
+        #expect(await eventually { playback.jumps == jumps + 3 })
         #expect(abs(playback.time - start - 30) < 0.1)
         #expect(abs(playback.player.currentTime().seconds - start - 30) < 0.1)
         playback.close()

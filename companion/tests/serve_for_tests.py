@@ -34,4 +34,4 @@ try:
     server.serve_forever()
 finally:
     if announcement:
-        announcement.terminate()
+        announcement.communicate()

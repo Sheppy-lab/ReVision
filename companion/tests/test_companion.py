@@ -201,11 +201,33 @@ class StartingTests(unittest.TestCase):
         self.assertIn("already running", said)
         self.assertTrue(half_finished.exists())
 
+    def test_its_announcement_ends_with_it_even_if_its_forced_to_quit(self):
+        def answers():
+            with socket.socket() as caller:
+                caller.settimeout(2)
+                return caller.connect_ex(("127.0.0.1", self.port)) == 0
+
+        def wait_until(happened):
+            limit = time.monotonic() + 10
+            while not happened():
+                self.assertLess(time.monotonic(), limit)
+                time.sleep(0.05)
+
+        # Something that's easy to find stands in for the announcement. By itself it would go on for a minute.
+        listen = f"import socket\nlistener = socket.create_server(('127.0.0.1', {self.port}))\nlistener.settimeout(60)\nwhile True: listener.accept()[0].close()"
+        run = f"import sys, time, revision_companion as c; c.run_alongside([sys.executable, '-c', {listen!r}]).wait()"
+        process = subprocess.Popen([sys.executable, "-c", run], cwd=Path(companion.__file__).parent)
+        self.addCleanup(process.wait)
+        self.addCleanup(process.kill)
+        wait_until(answers)
+        process.kill()
+        wait_until(lambda: not answers())
+
     @unittest.skipUnless(companion.ON_MAC, "only Macs come with Bonjour's dns-sd")
     def test_the_headset_can_find_it(self):
         name = f"ReVision test {secrets.token_hex(3)}"
         announcement = companion.advertise(name, "my-mac.local", 8733)
-        self.addCleanup(announcement.terminate)
+        self.addCleanup(announcement.communicate)
         with subprocess.Popen(["dns-sd", "-L", name, companion.SERVICE_TYPE, "local"], stdout=subprocess.PIPE, text=True) as lookup:
             limit = threading.Timer(20, lookup.terminate)
             limit.start()
