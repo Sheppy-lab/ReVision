@@ -2,8 +2,8 @@
 import XCTest
 
 final class CrownTests: XCTestCase {
-    @MainActor func testSwap() { crown("swap") }
-    @MainActor func testDismiss() { crown("dismiss") }
+    @MainActor func testDefault() { crown("default") }
+    @MainActor func testAbove() { crown("above") }
 
     @MainActor
     private func crown(_ way: String) {

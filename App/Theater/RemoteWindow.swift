@@ -66,10 +66,14 @@ struct RemoteWindow: View {
         .animation(.default, value: playback.skipped)
         .onAppear { playback.noticeCaptions() }
         // The Digital Crown closes the theater too, but it leaves this window behind.
-        .onChange(of: model.space) { _, space in
-            guard space == .closed else { return }
+        .task(id: model.space) {
+            guard model.space == .closed else { return }
             if model.windows.count < 2 { openWindow(id: SceneID.main) }
-            dismissWindow(id: SceneID.remote)
+            // An app can't close its last window, so this does nothing until the other one is there.
+            while !Task.isCancelled {
+                dismissWindow(id: SceneID.remote)
+                try? await Task.sleep(for: .milliseconds(250))
+            }
         }
     }
 }

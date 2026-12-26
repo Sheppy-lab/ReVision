@@ -45,7 +45,15 @@ struct ProbeApp: App {
                 .modifier(Watched(name: "space"))
         }
         .immersionStyle(selection: .constant(model.immersionStyle), in: .mixed, .full, AppModel.allAround)
+        .immersiveContentBrightness(Light.shared.brightness)
     }
+}
+
+/// How bright the space claims to be.
+@Observable
+final class Light {
+    static let shared = Light()
+    var brightness = ImmersiveContentBrightness.automatic
 }
 
 /// What a view can ask of the system.
@@ -80,7 +88,7 @@ struct Watched: ViewModifier {
 
 enum Script {
     static var actions: [String: Actions] = [:]
-    static var placesAbove = false
+    static let placesAbove = ProcessInfo.processInfo.arguments.contains("above")
     private static var hasStarted = false
     private static var lines: [String] = []
     private static let began = Date.now
@@ -165,63 +173,46 @@ enum Script {
         else { return }
         let preferences = model.preferences
 
-        log("--- the light in each place")
-        await shoot("59-room", after: 4, model)
+        log("--- the light, by how bright the space claims to be")
+        preferences.viewing.glow = 0
         model.play(sunset, inTheater: true)
-        await shoot("60-default", after: 12, model)
-        preferences.viewing.dimming = 0
-        await shoot("61-no-dimming", after: 4, model)
-        preferences.viewing.dimming = 0.7
+        await shoot("10-room", after: 12, model)
         preferences.viewing.surroundings = .void
-        await shoot("63-void", after: 5, model)
-        preferences.viewing.surroundings = .stars
-        await shoot("64-stars", after: 5, model)
-        preferences.viewing.surroundings = .dusk
-        await shoot("65-dusk", after: 5, model)
-        preferences.viewing.apply(.frontRow)
-        await shoot("66-front-row", after: 5, model)
-        preferences.viewing.surroundings = .room
-        await shoot("67-front-row-room", after: 5, model)
+        let levels: [(String, ImmersiveContentBrightness)] = [
+            ("automatic", .automatic), ("bright", .bright), ("dim", .dim), ("dark", .dark), ("custom-1", .custom(1)), ("custom-0", .custom(0)),
+        ]
+        for (index, (name, level)) in levels.enumerated() {
+            Light.shared.brightness = level
+            await shoot("\(11 + index)-void-\(name)", after: 6, model)
+        }
+        Light.shared.brightness = .automatic
         model.playback.open(reef, at: 0)
-        await shoot("70-reef", after: 8, model)
+        await shoot("20-reef-automatic", after: 8, model)
+        Light.shared.brightness = .dark
+        await shoot("21-reef-dark", after: 6, model)
+        Light.shared.brightness = .automatic
         model.playback.open(desert, at: 0)
-        await shoot("71-desert", after: 8, model)
+        await shoot("22-desert-automatic", after: 8, model)
 
-        log("--- leaving while it plays")
+        log("--- out, and back in from the player, again and again")
         preferences.viewing = ViewingSettings()
         model.playback.open(sunset, at: 0)
-        await shoot("80-theater", after: 8, model)
-        model.leaveTheater()
-        await shoot("81-left-playing", after: 15, model)
+        await shoot("30-theater", after: 8, model)
+        for visit in 1...3 {
+            model.leaveTheater()
+            await shoot("3\(visit)-window", after: 12, model)
+            model.enterTheater()
+            await shoot("3\(visit)-theater", after: 12, model)
+        }
 
-        log("--- in from the player, paused, and out again")
-        model.playback.player.pause()
-        try? await Task.sleep(for: .seconds(2))
-        model.enterTheater()
-        await shoot("82-theater-paused", after: 12, model)
-        model.leaveTheater()
-        await shoot("83-left-paused", after: 15, model)
-
-        log("--- the system closes the space, and the window goes above the remote")
-        placesAbove = true
-        model.enterTheater()
-        try? await Task.sleep(for: .seconds(12))
-        state(model)
+        log("--- the app itself closes the space without asking for the window")
         await actions["remote"]?.dismissImmersiveSpace()
-        await shoot("84-closed-above", after: 12, model)
-
-        log("--- the system closes the space, and the window goes wherever")
-        placesAbove = false
-        model.enterTheater()
-        try? await Task.sleep(for: .seconds(12))
-        state(model)
-        await actions["remote"]?.dismissImmersiveSpace()
-        await shoot("85-closed", after: 12, model)
+        await shoot("40-closed", after: 12, model)
 
         log("--- closing the window in front of a backdrop")
         model.playback.close()
         _ = await actions["main"]?.openImmersiveSpace(id: SceneID.theater)
-        await shoot("86-backdrop", after: 8, model)
+        await shoot("41-backdrop", after: 8, model)
         actions["main"]?.dismissWindow(id: SceneID.main)
         try? await Task.sleep(for: .seconds(8))
         state(model)

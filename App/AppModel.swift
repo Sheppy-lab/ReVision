@@ -76,6 +76,12 @@ final class AppModel {
         space = .theater  // takes the picture out of the window
     }
 
+    /// The request, for the first window that asks for it.
+    func takeTheaterRequest() -> TheaterRequest? {
+        defer { theaterRequest = nil }
+        return theaterRequest
+    }
+
     func leaveTheater() {
         if space == .theater { isLeaving = true }
     }

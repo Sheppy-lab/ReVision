@@ -40,8 +40,6 @@ jobs:
         run: |
           cp .github/probe/ProbeApp.swift App/ReVisionApp.swift
           cp .github/probe/CrownTests.swift UITests/TourTests.swift
-          sed -i '' 's/if model.windows.count < 2 {/if !ProcessInfo.processInfo.arguments.contains("dismiss"), model.windows.count < 2 {/' App/Theater/RemoteWindow.swift
-          grep -n '"dismiss"' App/Theater/RemoteWindow.swift
           set -o pipefail
           xcodebuild build-for-testing -project ReVision.xcodeproj -scheme ReVision -destination "platform=visionOS Simulator,id=$DEVICE" \
             -derivedDataPath build | grep -E "error:|warning:|\*\* " | sort -u | tee build.log || { grep "error:" build.log | sed -E 's/^.*\/(App|AppTests|UITests)\//::error::\1\//'; exit 1; }

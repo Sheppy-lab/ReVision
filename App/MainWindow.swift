@@ -8,6 +8,7 @@ struct MainWindow: View {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismissWindow) private var dismissWindow
     @State private var tab = Tabs.library
+    @State private var isClosed = false
 
     private enum Tabs {
         case library, youTube, settings
@@ -15,7 +16,9 @@ struct MainWindow: View {
 
     var body: some View {
         Group {
-            if model.playback.item != nil {
+            if isClosed {
+                EmptyView()
+            } else if model.playback.item != nil {
                 PlayerView()
             } else {
                 TabView(selection: $tab) {
@@ -25,8 +28,9 @@ struct MainWindow: View {
                 }
             }
         }
-        .onChange(of: model.theaterRequest) { _, request in
-            if let request { Task { await enterTheater(request) } }
+        .background { ClosingWatcher { isClosed = true } }
+        .onChange(of: model.theaterRequest) {
+            if !isClosed, let request = model.takeTheaterRequest() { Task { await enterTheater(request) } }
         }
     }
 
@@ -43,5 +47,34 @@ struct MainWindow: View {
             try? await Task.sleep(for: .milliseconds(300))
             model.playback.player.play()
         }
+    }
+}
+
+/// Tells when its window has closed. SwiftUI doesn't if the window has shown the system's player: then its views live on
+/// where nobody sees them, and would react to whatever the app does next.
+private struct ClosingWatcher: UIViewRepresentable {
+    let whenClosed: () -> Void
+
+    func makeUIView(context: Context) -> Watcher { Watcher(whenClosed: whenClosed) }
+
+    func updateUIView(_ view: Watcher, context: Context) {}
+
+    final class Watcher: UIView {
+        private let whenClosed: () -> Void
+
+        init(whenClosed: @escaping () -> Void) {
+            self.whenClosed = whenClosed
+            super.init(frame: .zero)
+        }
+
+        required init?(coder: NSCoder) { fatalError("Not used") }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            guard let scene = window?.windowScene else { return }
+            NotificationCenter.default.addObserver(self, selector: #selector(closed), name: UIScene.didDisconnectNotification, object: scene)
+        }
+
+        @objc private func closed() { whenClosed() }
     }
 }
