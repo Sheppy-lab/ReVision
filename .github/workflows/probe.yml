@@ -1051,16 +1051,20 @@ jobs:
             [ -z "$pid" ] || sample "$pid" 3 -mayDie 2> /dev/null | head -150 | cut -c1-200
             echo "=== END STUCK"
           }
+          walk all Sunset auto-after-tell
+          walk alltagged "Seven hours" auto-after-tell
           walk after Sunset after
           walk restrict Sunset restrict
-          walk aftertagged "Seven hours" after
-          walk tagged "Seven hours" ""
-          walk taggedagain "Seven hours" ""
+          [ ${{ matrix.runner }} != macos-26 ] || walk tagged "Seven hours" ""
           xcrun simctl terminate "$DEVICE" com.sheppylab.ReVision || true
       - name: Use the system player's menu
         run: |
-          TEST_RUNNER_VARIANT=after xcodebuild test-without-building -project ReVision.xcodeproj -scheme ReVision -destination "platform=visionOS Simulator,id=$DEVICE" \
-            -derivedDataPath build -only-testing:ReVisionUITests/TourTests/test7CaptionsMenu | grep -E "error:|Test Case|MENU|^    t = .*(Tap|Press|Terminate)" || true
+          for variant in auto-after-tell after; do
+            echo "=== $variant"; date -u +%T
+            TEST_RUNNER_VARIANT=$variant xcodebuild test-without-building -project ReVision.xcodeproj -scheme ReVision -destination "platform=visionOS Simulator,id=$DEVICE" \
+              -derivedDataPath build -only-testing:ReVisionUITests/TourTests/test7CaptionsMenu | grep -E "error:|Test Case|MENU" || true
+            for picture in screenshots/menu-*.png; do mv "$picture" "screenshots/$variant-$(basename "$picture")"; done
+          done
       - name: Why the system toggles them
         if: matrix.runner == 'macos-26'
         run: |
