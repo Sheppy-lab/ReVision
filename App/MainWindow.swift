@@ -18,6 +18,10 @@ struct MainWindow: View {
             }
         }
         .onAppear { model.isMainWindowOpen = true }
-        .onDisappear { model.isMainWindowOpen = false }
+        .onDisappear {
+            model.isMainWindowOpen = false
+            // Closing the window should end the sound too, unless the picture just moved to the theater.
+            if model.space != .theater { model.playback.player.pause() }
+        }
     }
 }

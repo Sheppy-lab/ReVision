@@ -48,6 +48,15 @@ public enum ScreenGeometry {
         return rounded.reversed().map { -$0 } + middle + rounded
     }
 
+    /// Which way someone faces, in radians counterclockwise from straight ahead (-Z), given where their
+    /// headset looks and which way its top points.
+    public static func heading(looking forward: SIMD3<Float>, up: SIMD3<Float>) -> Float {
+        // Someone lying on their back looks at the ceiling, which says nothing about where their feet are.
+        // The top of their head does: it points the other way.
+        let facing = abs(forward.y) < 0.75 ? forward : (forward.y > 0 ? -up : up)
+        return atan2(-facing.x, -facing.z)
+    }
+
     /// Where a screen goes so that it squarely faces someone whose eyes are at `eyes`.
     ///
     /// - Parameters:

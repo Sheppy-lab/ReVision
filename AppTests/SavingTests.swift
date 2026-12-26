@@ -4,16 +4,18 @@ import Testing
 
 @testable import ReVision
 
-/// Goes the whole way with a real companion: pair, save, copy, play. Start one first with
-/// `python3 companion/tests/serve_for_tests.py 8733`; without it these tests are skipped.
-@Suite(.serialized, .enabled("needs companion/tests/serve_for_tests.py") { await SavingTests.isCompanionRunning })
-struct SavingTests {
+/// The stand-in companion, started with `python3 companion/tests/serve_for_tests.py 8733`.
+private enum TestCompanion {
     static let address = URL(string: "http://127.0.0.1:8733")!
 
-    static var isCompanionRunning: Bool {
+    static var isRunning: Bool {
         get async { (try? await CompanionClient(address: address).hello()) == "Test Mac" }
     }
+}
 
+/// Goes the whole way with a real companion: pair, save, copy, play.
+@Suite(.serialized, .enabled("companion/tests/serve_for_tests.py isn't running") { await TestCompanion.isRunning })
+struct SavingTests {
     private let library: Library
     private let mac = MacConnection()
     private let preferences: Preferences
@@ -23,7 +25,7 @@ struct SavingTests {
         let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
         library = Library(store: try LibraryStore(root: folder))
         preferences = Preferences(defaults: try #require(UserDefaults(suiteName: UUID().uuidString)))
-        try await mac.pair(with: Self.address, code: "123456")
+        try await mac.pair(with: TestCompanion.address, code: "123456")
         downloads = DownloadCenter(
             library: library, mac: mac, preferences: preferences, file: folder.appending(path: "downloads.json"),
             transfers: TransferSession(identifier: UUID().uuidString))

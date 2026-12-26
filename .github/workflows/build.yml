@@ -54,3 +54,10 @@ jobs:
           name: screenshots-${{ matrix.runner }}
           path: screenshots
           if-no-files-found: ignore
+      - name: Build for the headset itself
+        run: >
+          xcodebuild build
+          -project ReVision.xcodeproj -scheme ReVision -configuration Release
+          -destination 'generic/platform=visionOS'
+          -derivedDataPath build
+          CODE_SIGNING_ALLOWED=NO

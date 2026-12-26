@@ -46,6 +46,16 @@ struct ScreenGeometryTests {
         #expect(mesh.positions.allSatisfy { $0.z >= 0 })  // the sides come forward
     }
 
+    /// Looking further and further up, until they're on their back with their head tipped, changes nothing
+    /// about which way someone faces.
+    @Test(arguments: [0, 0.7, -2.5], [-80, -30, 0, 30, 60, 90, 100] as [Float])
+    func headingSurvivesLyingDown(heading: Float, pitch: Float) {
+        let (sinH, cosH, sinP, cosP) = (sin(heading), cos(heading), sin(pitch * .pi / 180), cos(pitch * .pi / 180))
+        let found = ScreenGeometry.heading(
+            looking: [-sinH * cosP, sinP, -cosH * cosP], up: [sinH * sinP, cosP, cosH * sinP])
+        #expect(abs(found - heading) < 1e-4)
+    }
+
     @Test(arguments: [0, 0.7, -2.5], [-20, 0, 75, 90] as [Float])
     func screensFaceTheViewer(heading: Float, elevation: Float) {
         let eyes = SIMD3<Float>(0.3, 1.4, -0.2)

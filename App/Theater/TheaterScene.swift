@@ -71,12 +71,12 @@ final class TheaterScene {
         if wanted != surface {
             removeScreen()
             surface = wanted
-            screen = wanted == .curved ? ModelEntity() : systemScreen(for: playback.player, layout: new.layout)
+            screen = wanted == .curved ? curvedScreen(for: playback.player) : systemScreen(for: playback.player, layout: new.layout)
             screen.components.set(InputTargetComponent())
             mount.addChild(screen)
             caption.components.set(ViewAttachmentComponent(rootView: CaptionView(playback: playback)))
         }
-        layOut(player: playback.player)
+        layOut()
         place()
     }
 
@@ -95,8 +95,13 @@ final class TheaterScene {
         return entity
     }
 
+    private func curvedScreen(for player: AVPlayer) -> Entity {
+        // Its shape comes later, from `layOut`.
+        ModelEntity(mesh: .generatePlane(width: 1, height: 1), materials: [VideoMaterial(avPlayer: player)])
+    }
+
     /// Sizes the screen, the glow and the caption.
-    private func layOut(player: AVPlayer) {
+    private func layOut() {
         guard let arrangement, let surface else { return }
         let viewing = arrangement.viewing
         let (width, height) = (viewing.width, viewing.width / arrangement.aspectRatio)
@@ -113,12 +118,10 @@ final class TheaterScene {
         case .curved:
             let data = ScreenGeometry.screen(width: width, height: height, radius: radius, cornerRadius: width * 0.012)
             guard let mesh = try? MeshResource.make(from: data) else { return }
-            screen.components.set(ModelComponent(mesh: mesh, materials: [VideoMaterial(avPlayer: player)]))
-            let entity = screen
-            Task {
-                guard let shape = try? await ShapeResource.generateConvex(from: mesh) else { return }
-                entity.components.set(CollisionComponent(shapes: [shape]))
-            }
+            screen.components[ModelComponent.self]?.mesh = mesh
+            let bounds = mesh.bounds
+            let box = ShapeResource.generateBox(size: max(bounds.extents, SIMD3(repeating: 0.01))).offsetBy(translation: bounds.center)
+            screen.components.set(CollisionComponent(shapes: [box]))
         }
 
         // The glow hangs a hand's width behind the picture, bent the same way.
@@ -160,9 +163,9 @@ final class TheaterScene {
         }
         for _ in 0..<40 where !Task.isCancelled {
             if let device = tracking.queryDeviceAnchor(atTimestamp: CACurrentMediaTime()), device.isTracked {
-                let pose = device.originFromAnchorTransform
-                eyes = [pose.columns.3.x, pose.columns.3.y, pose.columns.3.z]
-                heading = atan2(pose.columns.2.x, pose.columns.2.z)  // the device looks along its -Z
+                let (_, up, backward, position) = device.originFromAnchorTransform.columns
+                eyes = [position.x, position.y, position.z]
+                heading = ScreenGeometry.heading(looking: -[backward.x, backward.y, backward.z], up: [up.x, up.y, up.z])
                 place()
                 return
             }
@@ -181,7 +184,7 @@ final class TheaterScene {
             // The system only knows its screen's real size once the first frame arrives.
             if let size = screen.components[VideoPlayerComponent.self]?.playerScreenSize, size != drawnSize {
                 drawnSize = size
-                layOut(player: playback.player)
+                layOut()
             }
             guard glow.isEnabled, mount.isEnabled, let frame = nextFrame(of: playback.player) else { continue }
             let now = CACurrentMediaTime()
