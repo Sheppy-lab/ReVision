@@ -7,8 +7,9 @@ public protocol StageActions {
     func open(_ window: Stage.Window)
     /// Closes every window of a kind. visionOS doesn't while nothing else of the app is open.
     func close(_ window: Stage.Window)
-    /// Returns whether it worked.
-    func openSpace() async -> Bool
+    /// Returns whether it worked. Videos that are all around have a space of their own, and everything else shares one: on
+    /// visionOS 26, a space that has once been progressive doesn't get the room back.
+    func openSpace(_ style: Stage.Style) async -> Bool
     func closeSpace() async
 }
 
@@ -79,8 +80,10 @@ public final class Stage {
     @ObservationIgnored private var closers = 0
     /// Whether the space has been asked for and isn't there yet.
     @ObservationIgnored private var isOpeningSpace = false
-    /// What visionOS calls the space that has come of that.
-    @ObservationIgnored private var ownSpace: String?
+    /// Whether the space is about to make way for the other one.
+    @ObservationIgnored private(set) var isChangingSpace = false
+    /// What visionOS calls the app's space while it's there.
+    private var ownSpace: String?
     /// The spaces of the system's player. It opens one for a 180° or 360° video in the window, and closes it when that goes.
     @ObservationIgnored private var otherSpaces: Set<String> = []
     /// Whether the viewer wants surroundings. The last ones may still be closing when they do again.
@@ -153,6 +156,8 @@ public final class Stage {
         otherSpaces.remove(name)
         guard name == ownSpace else { return }
         ownSpace = nil
+        if isChangingSpace, !isLeaving { return }
+        isChangingSpace = false
         // Whoever leaves goes on watching in the window. The Digital Crown means that they're off to somewhere else.
         if space == .theater, !isLeaving || windows.isEmpty { pause() }
         (space, isLeaving) = (.closed, false)
@@ -161,6 +166,11 @@ public final class Stage {
     // MARK: The space's style
 
     public var wantedStyle: Style { suitableStyle(space) }
+
+    /// Whether the video belongs in the other space, because the viewer has corrected its shape or came from surroundings.
+    public var needsOtherSpace: Bool { ownSpace != nil && isAllAround(style) != isAllAround(wantedStyle) }
+
+    private func isAllAround(_ style: Style) -> Bool { style == .progressive }
 
     /// For the app's list of scenes, which is how visionOS learns of the style. SwiftUI goes through that when it gets round to it,
     /// and while the main window is changing, that can take a second.
@@ -172,17 +182,16 @@ public final class Stage {
     /// Tells visionOS of another style, but only when it can take that. It loses a change that comes while the space is opening,
     /// and one that comes soon after another can leave everything black.
     public func updateStyle() {
-        guard space != .closed, closers == 0, styleHolds == 0, style != wantedStyle else { return }
+        guard space != .closed, closers == 0, styleHolds == 0, style != wantedStyle, !needsOtherSpace else { return }
         style = wantedStyle
         holdStyle()
     }
 
     private func holdStyle() {
         styleHolds += 1
-        let seconds = style == .progressive ? 5 : 2  // for longer, or visionOS loses the way back to the room
         start {
             await self.untilStyleIsKnown()
-            await self.sleep(.seconds(seconds))
+            await self.sleep(.seconds(2))
             self.styleHolds -= 1
             self.updateStyle()
         }
@@ -214,7 +223,7 @@ public final class Stage {
 
     /// Swaps the main window for the big screen and its remote.
     public func enterTheater(_ request: Request, with actions: some StageActions) async {
-        let isOpen = if request.needsSpace { await openSpace(with: actions) } else { true }
+        let isOpen = if request.needsSpace { await openSpace(with: actions) } else { await changeSpace(with: actions) }
         if isOpen {
             start { await self.handOverToRemote(with: actions) }
         } else {
@@ -249,6 +258,20 @@ public final class Stage {
         }
     }
 
+    /// Trades the space for the other one if the video belongs there. Returns false if that didn't work, and there's none now.
+    @discardableResult
+    public func changeSpace(with actions: some StageActions) async -> Bool {
+        guard needsOtherSpace, !isChangingSpace else { return true }
+        isChangingSpace = true
+        await closeSpace(with: actions) { needsOtherSpace }
+        guard isChangingSpace else { return true }  // The viewer has left in the meantime, and may be back already.
+        isChangingSpace = false
+        guard ownSpace == nil else { return true }  // it fits again
+        let isOpen = await openSpace(with: actions)
+        if !isOpen { failedToOpenSpace() }
+        return isOpen
+    }
+
     /// Brings the remote back if it was closed.
     public func openRemote(with actions: some StageActions) async {
         await open(.remote, with: actions)
@@ -270,9 +293,9 @@ public final class Stage {
         style = wantedStyle
         await untilStyleIsKnown()  // The space opens in the one that visionOS knows, whatever it's told in the meantime.
         await sleep(.milliseconds(100))
-        await wait(atMost: 10) { otherSpaces.isEmpty }  // visionOS only has room for one
+        await wait(atMost: 10) { otherSpaces.isEmpty && !isOpeningSpace }  // visionOS only has room for one
         isOpeningSpace = true
-        let isOpen = await actions.openSpace()
+        let isOpen = await actions.openSpace(style)
         isOpeningSpace = false
         holdStyle()
         styleHolds -= 1
@@ -291,7 +314,7 @@ public final class Stage {
                 await actions.closeSpace()
                 answer.isThere = true
             }
-            await wait(atMost: 5) { answer.isThere || space == .closed }
+            await wait(atMost: 5) { answer.isThere || ownSpace == nil && !isOpeningSpace }
             await sleep(.milliseconds(250))
         }
         closers -= 1

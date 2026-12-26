@@ -4,7 +4,8 @@ import SwiftUI
 
 /// The immersive space: the surroundings on their own, or with the big screen in them.
 struct TheaterSpace: View {
-    static let id = "theater"
+    /// Videos that are all around have a space of their own.
+    static func id(for style: Stage.Style) -> String { style == .progressive ? "all around" : "theater" }
 
     /// This stands in between because a view that's given nothing isn't made again when a viewing option changes.
     /// Otherwise every step of a slider would build another theater, only to throw it away.
@@ -63,7 +64,7 @@ private struct Theater: View {
         if !playback.canCurve { viewing.curve = 0 }
         return TheaterScene.Arrangement(
             viewing: viewing, layout: playback.layout, aspectRatio: Float(playback.aspectRatio),
-            showsScreen: model.stage.space == .theater && playback.item != nil)
+            showsScreen: model.stage.space == .theater && playback.item != nil && !model.stage.needsOtherSpace)
     }
 
     private var nowPlaying: NowPlaying {

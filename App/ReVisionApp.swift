@@ -30,26 +30,23 @@ struct ReVisionApp: App {
         .restorationBehavior(.disabled)
         .defaultLaunchBehavior(.suppressed)
 
-        ImmersiveSpace(id: TheaterSpace.id) {
+        ImmersiveSpace(id: TheaterSpace.id(for: .mixed)) {
             TheaterSpace()
                 .environment(model)
         }
-        .immersionStyle(selection: .constant(model.stage.tellStyle().immersionStyle), in: .mixed, .full, .fromAllAround)
+        .immersionStyle(selection: .constant(model.stage.tellStyle().immersionStyle), in: .mixed, .full)
         .immersiveEnvironmentBehavior(.coexist)  // the room may as well be Mount Hood
+
+        // Videos that are all around. The room is hidden until the viewer turns the Digital Crown.
+        ImmersiveSpace(id: TheaterSpace.id(for: .progressive)) {
+            TheaterSpace()
+                .environment(model)
+        }
+        .immersionStyle(selection: .constant(.progressive(0.01...1, initialAmount: 1)), in: .progressive(0.01...1, initialAmount: 1))
     }
 }
 
 extension Stage.Style {
-    fileprivate var immersionStyle: any ImmersionStyle {
-        switch self {
-        case .mixed: .mixed
-        case .full: .full
-        case .progressive: .fromAllAround
-        }
-    }
-}
-
-extension ImmersionStyle where Self == ProgressiveImmersionStyle {
-    /// Hides the room at first.
-    fileprivate static var fromAllAround: ProgressiveImmersionStyle { .progressive(0.01...1, initialAmount: 1) }
+    /// For the space that has a choice.
+    fileprivate var immersionStyle: any ImmersionStyle { self == .full ? .full : .mixed }
 }

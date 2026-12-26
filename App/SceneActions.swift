@@ -12,7 +12,7 @@ struct SceneActions: DynamicProperty, StageActions {
 
     func close(_ window: Stage.Window) { dismissWindow(id: window.rawValue) }
 
-    func openSpace() async -> Bool { await openImmersiveSpace(id: TheaterSpace.id) == .opened }
+    func openSpace(_ style: Stage.Style) async -> Bool { await openImmersiveSpace(id: TheaterSpace.id(for: style)) == .opened }
 
     func closeSpace() async { await dismissImmersiveSpace() }
 }

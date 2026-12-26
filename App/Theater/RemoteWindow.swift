@@ -67,6 +67,9 @@ struct RemoteWindow: View {
         .animation(.default, value: playback.skipped)
         .onAppear { playback.noticeSpeed() }
         .background { WindowWatcher { name in model.stage.opened(.remote, name: name) } }
+        .onChange(of: model.stage.needsOtherSpace, initial: true) {
+            if model.stage.needsOtherSpace { Task { await model.stage.changeSpace(with: actions) } }
+        }
         .onChange(of: isLeftBehind, initial: true) {
             if isLeftBehind { Task { await model.stage.handOverToMain(with: actions) } }
         }
