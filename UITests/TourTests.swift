@@ -133,17 +133,16 @@ final class TourTests: XCTestCase {
         see("10-window", "The window should be where the viewer is looking") { $0.showsSunsetInPlayer }
     }
 
-    /// The library can have other surroundings too. Each time they open a space, in a style that has to fit.
+    /// The library can have other surroundings too. Their space has to open in a style that fits, and to change it when they do.
     @MainActor
     func test6ChangeTheSurroundings() {
         let app = launch()
         XCTAssert(anything("Surroundings", in: app).waitForExistence(timeout: Self.patience))
         let room = picture("11-1-room")?.wall ?? 0
-        for (index, (choice, light)) in [("Dimmed room", 0.1...0.7), ("Stars", 0...0.1), ("Dimmed room", 0.1...0.7)].enumerated() {
+        let light = ["Off": 0.9...1.1, "Dimmed room": 0.1...0.7, "Stars": 0...0.1]
+        for (index, choice) in ["Dimmed room", "Off", "Stars", "Off", "Dimmed room", "Stars", "Dimmed room", "Off"].enumerated() {
             choose(choice, in: app)
-            see("11-\(index + 2)-\(choice)", "\(choice) should be around the library") { light.contains($0.wall / room) }
-            choose("Off", in: app)
-            see("11-\(index + 2)-off", "The room should be back") { $0.wall > room * 0.9 }
+            see("11-\(index + 2)-\(choice)", "\(choice): that's not what's around the library") { light[choice]!.contains($0.wall / room) }
         }
     }
 

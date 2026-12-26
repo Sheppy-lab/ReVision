@@ -46,6 +46,7 @@ private struct Theater: View {
             model.headphones.turnOn(for: playback)
             model.headphones.update(from: playback, thumbnail: playback.item.map(model.library.thumbnailURL))
         }
+        .onChange(of: stage.wantedStyle) { stage.updateStyle() }
         // Both can happen while the space is still opening, before there's anyone to see it change.
         .onChange(of: stage.isLeaving, initial: true) {
             if stage.isLeaving { Task { await stage.leaveTheater(with: actions) } }

@@ -28,20 +28,13 @@ final class AppModel {
         downloads = DownloadCenter(
             library: library, mac: mac, preferences: preferences, file: folder.appending(path: "downloads.json"))
         playback = Playback(library: library, preferences: preferences)
-        stage = Stage(play: { [playback] in playback.player.play() }, pause: { [playback] in playback.pause() })
+        stage = Stage(
+            play: { [playback] in playback.player.play() }, pause: { [playback] in playback.pause() },
+            suitableStyle: { [playback, preferences] space in
+                if space == .theater, playback.layout.shape != .screen { return .progressive }  // a 180° or 360° video
+                return preferences.viewing.surroundings == .room ? .mixed : .full
+            })
         followScenes()
-    }
-
-    /// Whether a 180° or 360° video takes the place of the screen and what's around it.
-    var isVideoAllAround: Bool { stage.space == .theater && playback.layout.shape != .screen }
-
-    /// Hides everything else at first, and turning the Digital Crown lets the room back in.
-    static let allAround = ProgressiveImmersionStyle.progressive(0.01...1, initialAmount: 1)
-
-    /// Dimming the room keeps it visible. Everything else replaces it.
-    var immersionStyle: any ImmersionStyle {
-        if isVideoAllAround { return Self.allAround }
-        return preferences.viewing.surroundings == .room ? .mixed : .full
     }
 
     func play(_ item: SavedVideo, fromStart: Bool = false, inTheater: Bool = false) {

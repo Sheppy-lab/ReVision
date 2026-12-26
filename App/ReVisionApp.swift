@@ -34,6 +34,21 @@ struct ReVisionApp: App {
             TheaterSpace()
                 .environment(model)
         }
-        .immersionStyle(selection: .constant(model.immersionStyle), in: .mixed, .full, AppModel.allAround)
+        .immersionStyle(selection: .constant(model.stage.style.immersionStyle), in: .mixed, .full, .fromAllAround)
     }
+}
+
+extension Stage.Style {
+    fileprivate var immersionStyle: any ImmersionStyle {
+        switch self {
+        case .mixed: .mixed
+        case .full: .full
+        case .progressive: .fromAllAround
+        }
+    }
+}
+
+extension ImmersionStyle where Self == ProgressiveImmersionStyle {
+    /// Hides the room at first.
+    fileprivate static var fromAllAround: ProgressiveImmersionStyle { .progressive(0.01...1, initialAmount: 1) }
 }

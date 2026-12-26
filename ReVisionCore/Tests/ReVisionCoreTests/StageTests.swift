@@ -32,7 +32,7 @@ struct StageTests {
             let headset = PretendHeadset(pace: .init(windowComes: windowComes, windowGoes: windowGoes, spaceGoes: windowGoes / 2))
             await headset.start()
             headset.watchInTheater()
-            await headset.pass(seconds: 1 + moment)  // a second is what the space takes
+            await headset.pass(seconds: 1.1 + moment)  // that's how long the space takes
             headset.pressDigitalCrown()
             await headset.pass(seconds: 2 * (windowComes + windowGoes) + windowGoes / 2 + 0.5)
             #expect(headset.whatIsOpen == ["main"] && !headset.isPlaying && headset.mishaps.isEmpty, "\(moment) s: \(headset)")
@@ -45,7 +45,7 @@ struct StageTests {
         headset.countsWhatIsGoing = false
         await headset.start()
         headset.watchInTheater()
-        await headset.pass(seconds: 1.1)  // the space is there, and the remote is coming
+        await headset.pass(seconds: 1.2)  // the space is there, and the remote is coming
         headset.pressDigitalCrown()
         await headset.pass(seconds: 0.35)
         headset.closeWindow(.main)  // just before the remote is there
@@ -241,6 +241,50 @@ struct StageTests {
         #expect(headset.whatIsOpen.isEmpty && !headset.isPlaying, "\(headset)")
     }
 
+    /// visionOS opens the space in the style that it was told of last, and it isn't told at once.
+    @Test(arguments: [Stage.Style.mixed, .full, .progressive], [Stage.Style.mixed, .full, .progressive])
+    func theSpaceOpensInTheRightStyle(after before: Stage.Style, style: Stage.Style) async {
+        let headset = PretendHeadset()
+        await headset.start()
+        for wanted in [before, style] {
+            headset.look(wanted)
+            headset.watchInTheater()
+            await headset.pass(seconds: 1.5)
+            #expect(headset.style == wanted, "\(headset)")
+            await headset.pass(seconds: 10)
+            #expect(headset.problems.isEmpty && headset.style == wanted, "\(headset)")
+            headset.leave()
+            await headset.pass(seconds: 10)
+        }
+        #expect(headset.mishaps.isEmpty, "\(headset)")
+    }
+
+    /// visionOS takes in one change at a time, and none while the space is opening.
+    @Test(arguments: [0.05, 0.15, 0.5, 1, 1.5, 3]) func theStyleKeepsUpWithTheViewer(changingEvery seconds: Double) async {
+        let headset = PretendHeadset()
+        await headset.start()
+        headset.look(.full)
+        headset.chooseSurroundings()
+        for style in [Stage.Style.mixed, .full, .mixed, .full, .mixed] {
+            await headset.pass(seconds: seconds)
+            headset.look(style)
+        }
+        await headset.pass(seconds: 5)
+        #expect(headset.style == .mixed && headset.problems.isEmpty, "\(headset)")
+        // An ordinary video takes the surroundings as they are, and one that's all around doesn't.
+        for style in [Stage.Style.progressive, .full] {
+            headset.look(style)
+            headset.watchInTheater()
+            await headset.pass(seconds: 10)
+            #expect(headset.whatIsOpen == ["theater", "remote"] && headset.style == style && headset.problems.isEmpty, "\(headset)")
+            headset.leave()
+            await headset.pass(seconds: 10)
+            headset.chooseSurroundings()
+            await headset.pass(seconds: 10)
+        }
+        #expect(headset.mishaps.isEmpty, "\(headset)")
+    }
+
     /// Whatever people do, and however fast: there's always a way on, and the app never asks for two of anything.
     @Test func fiveHundredEveningsEndWell() async {
         for seed in 0..<500 as Range<UInt64> {
@@ -256,6 +300,7 @@ struct StageTests {
                 let moves = [
                     { headset.watchInTheater(whilePlaying: headset.isPlaying) }, headset.leave, headset.pressDigitalCrown, headset.tapScreen, headset.chooseSurroundings,
                     headset.turnOffSurroundings, headset.openFromHomeView, headset.getOutOfSorts, headset.missNextRequest,
+                    { headset.look(.mixed) }, { headset.look(.full) }, { headset.look(.progressive) },
                     { headset.closeWindow(.main) }, { headset.closeWindow(.remote) },
                 ]
                 for move in moves.shuffled(using: &dice) where move() { break }  // the first one that's possible at the moment
@@ -303,6 +348,12 @@ private final class PretendHeadset: StageActions, @MainActor CustomStringConvert
     private let pace: Pace
     private var windows: [String: (kind: Stage.Window, state: State)] = [:]
     private var space = State.closed
+    /// The style that goes with the surroundings that the viewer has picked, and with the video.
+    private var surroundings = Stage.Style.mixed, isVideoAllAround = false
+    /// The style that visionOS knows of, and when it has last taken in a new one.
+    private var knownStyle = Stage.Style.mixed, lastChangeOfStyle = Duration.zero
+    /// The style that the space is really in. None at all, and everything's black, if visionOS got into a muddle.
+    private(set) var style: Stage.Style?
     /// What the viewer has closed, unless it has come back since. Without any of that there has to be a window.
     private var closedByViewer: Set<Stage.Window> = []
     /// The window that the viewer has just asked for. Until it's there the app doesn't know, and may open one as well.
@@ -317,6 +368,7 @@ private final class PretendHeadset: StageActions, @MainActor CustomStringConvert
         self.pace = pace
         stage = Stage(
             play: { [unowned self] in isPlaying = true }, pause: { [unowned self] in (isPlaying, pauses) = (false, pauses + 1) },
+            suitableStyle: { [unowned self] in $0 == .theater && isVideoAllAround ? .progressive : surroundings },
             start: { [clock] in clock.start($0) }, sleep: { [clock] in await clock.sleep(for: $0) })
         clock.whenAllAreAsleep = { [unowned self] in updateViews() }
     }
@@ -346,6 +398,7 @@ private final class PretendHeadset: StageActions, @MainActor CustomStringConvert
         if windows.isEmpty, !isTheater, isPlaying { problems.append("sound from nowhere") }
         if windows.isEmpty, !isTheater, space != .closed { problems.append("stranded in the surroundings") }
         if (space == .open) != (stage.space != .closed) { problems.append("the space is \(space)") }
+        if space == .open, style != stage.wantedStyle { problems.append("the space is \(style.map { "\($0)" } ?? "black")") }
         if stage.isLeaving { problems.append("still leaving") }
         return problems
     }
@@ -398,6 +451,16 @@ private final class PretendHeadset: StageActions, @MainActor CustomStringConvert
         guard hasOpen(.main), stage.space == .closed else { return false }
         tell("surroundings")
         clock.start { [self] in await stage.openBackdrop(with: self) }
+        return true
+    }
+
+    /// Picks surroundings or a video that go with this style.
+    @discardableResult func look(_ style: Stage.Style) -> Bool {
+        let isNew = style == .progressive ? !isVideoAllAround : isVideoAllAround || surroundings != style
+        guard isNew, !windows.isEmpty else { return false }
+        tell("\(style)")
+        isVideoAllAround = style == .progressive
+        if !isVideoAllAround { surroundings = style }
         return true
     }
 
@@ -489,7 +552,7 @@ private final class PretendHeadset: StageActions, @MainActor CustomStringConvert
 
     func openSpace() async -> Bool {
         guard space == .closed else { return false }
-        space = .coming
+        (space, style, lastChangeOfStyle) = (.coming, knownStyle, clock.now)
         await clock.sleep(for: .seconds(pace.spaceComes * 0.8))
         guard !isOutOfSorts else {
             (space, isOutOfSorts) = (.closed, false)
@@ -511,6 +574,16 @@ private final class PretendHeadset: StageActions, @MainActor CustomStringConvert
         stage.closedSpace()
     }
 
+    /// visionOS hears of another style. It isn't listening while the space opens, and two at once are too much for it.
+    private func hear(of new: Stage.Style) {
+        knownStyle = new
+        guard space != .closed else { return }
+        if space == .coming { mishaps.append("changed the style of a space that's opening at \(clock.now)") }
+        let isTooSoon = clock.now < lastChangeOfStyle + .seconds(1.5)
+        if isTooSoon { mishaps.append("changed the style twice at \(clock.now)") }
+        if space == .open { (style, lastChangeOfStyle) = (isTooSoon ? nil : new, clock.now) }
+    }
+
     private func gone(_ name: String) {
         windows[name] = nil
         stage.closedWindow(name: name)
@@ -523,6 +596,13 @@ private final class PretendHeadset: StageActions, @MainActor CustomStringConvert
             when(window.state == .open && stage.space != .theater, "\(name) is left behind") { [self] in await stage.handOverToMain(with: self) }
         }
         when(hasSpaceView && stage.isLeaving, "leaving") { [self] in await stage.leaveTheater(with: self) }
+        for style in [Stage.Style.mixed, .full, .progressive] {
+            when(hasSpaceView && stage.wantedStyle == style, "wants \(style)") { [self] in stage.updateStyle() }
+            when(stage.style == style, "tells \(style)") { [self] in
+                await clock.sleep(for: .seconds(0.02))
+                hear(of: style)
+            }
+        }
         for hasWindows in [true, false] {
             when(hasSpaceView && stage.hasWindows == hasWindows, "windows: \(hasWindows)") { [self] in await stage.closeDesertedBackdrop(with: self) }
         }

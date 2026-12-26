@@ -36,6 +36,16 @@ public final class Stage {
         case theater
     }
 
+    /// How much of the room is still there while the space is open.
+    public enum Style: Sendable {
+        /// All of it.
+        case mixed
+        /// None of it.
+        case full
+        /// As much as the viewer lets back in by turning the Digital Crown.
+        case progressive
+    }
+
     /// Someone asked for the big screen. The main window sees to it, because only views can open spaces.
     public struct Request: Equatable, Sendable {
         let id = UUID()
@@ -47,6 +57,8 @@ public final class Stage {
     public private(set) var request: Request?
     /// Someone asked for the main window back. The theater sees to it.
     public private(set) var isLeaving = false
+    /// The style that visionOS is told of. It can lag behind `wantedStyle`.
+    public private(set) var style = Style.mixed
     /// The windows that are open, by what visionOS calls them.
     private var windows: [String: Window] = [:]
 
@@ -54,19 +66,22 @@ public final class Stage {
     @ObservationIgnored private var coming: Set<Window> = []
     /// What's been asked to close and isn't gone yet, by how many are seeing to that.
     @ObservationIgnored private var going: [Window: Int] = [:]
+    /// How many reasons there are to leave the style alone for now.
+    @ObservationIgnored private var styleHolds = 0
 
     @ObservationIgnored private let play: () -> Void
     @ObservationIgnored private let pause: () -> Void
+    @ObservationIgnored private let suitableStyle: (Space) -> Style
     @ObservationIgnored private let start: (@escaping @MainActor () async -> Void) -> Void
     @ObservationIgnored private let sleep: @MainActor (Duration) async -> Void
 
     /// Tests have a clock of their own, which has to know of everything that's going on: hence `start` and `sleep`.
     public init(
-        play: @escaping () -> Void, pause: @escaping () -> Void,
+        play: @escaping () -> Void, pause: @escaping () -> Void, suitableStyle: @escaping (Space) -> Style,
         start: @escaping (@escaping @MainActor () async -> Void) -> Void = { work in Task { await work() } },
         sleep: @escaping @MainActor (Duration) async -> Void = { try? await Task.sleep(for: $0) }
     ) {
-        (self.play, self.pause, self.start, self.sleep) = (play, pause, start, sleep)
+        (self.play, self.pause, self.suitableStyle, self.start, self.sleep) = (play, pause, suitableStyle, start, sleep)
     }
 
     public var hasWindows: Bool { !windows.isEmpty }
@@ -118,13 +133,34 @@ public final class Stage {
         (space, isLeaving) = (.closed, false)
     }
 
+    // MARK: The space's style
+
+    public var wantedStyle: Style { suitableStyle(space) }
+
+    /// Tells visionOS of another style, but only when it can take that. It loses a change that comes while the space is opening,
+    /// and one that comes soon after another can leave everything black.
+    public func updateStyle() {
+        guard space != .closed, styleHolds == 0, style != wantedStyle else { return }
+        style = wantedStyle
+        holdStyle()
+    }
+
+    private func holdStyle() {
+        styleHolds += 1
+        start {
+            await self.sleep(.seconds(2))
+            self.styleHolds -= 1
+            self.updateStyle()
+        }
+    }
+
     // MARK: Taking each other's place
 
     /// Puts the surroundings behind the main window.
     public func openBackdrop(with actions: some StageActions) async {
         guard space == .closed else { return }
         space = .backdrop  // already, so that the theater doesn't open a second space if it's asked for in the meantime
-        if await !actions.openSpace() { failedToOpenSpace() }
+        if await !openSpace(with: actions) { failedToOpenSpace() }
     }
 
     /// Takes the surroundings away, unless the theater has them by now.
@@ -139,7 +175,7 @@ public final class Stage {
 
     /// Swaps the main window for the big screen and its remote.
     public func enterTheater(_ request: Request, with actions: some StageActions) async {
-        let isOpen = if request.needsSpace { await actions.openSpace() } else { true }
+        let isOpen = if request.needsSpace { await openSpace(with: actions) } else { true }
         if isOpen {
             start { await self.handOverToRemote(with: actions) }
         } else {
@@ -188,6 +224,16 @@ public final class Stage {
         await wait(atMost: 10) { !isOpen(.remote) || !isLeaving }
         await open(.main, with: actions)
         await closeSpace(with: actions) { isLeaving }
+    }
+
+    private func openSpace(with actions: some StageActions) async -> Bool {
+        styleHolds += 1
+        style = wantedStyle
+        await sleep(.milliseconds(100))  // The space opens in the style that visionOS knows, and it takes a moment to hear of a new one.
+        let isOpen = await actions.openSpace()
+        holdStyle()
+        styleHolds -= 1
+        return isOpen
     }
 
     private func closeSpace(with actions: some StageActions, while isUnwanted: () -> Bool) async {
