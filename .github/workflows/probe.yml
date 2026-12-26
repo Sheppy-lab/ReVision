@@ -236,43 +236,51 @@ jobs:
       matrix:
         runner: ${{ fromJSON(inputs.runners) }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 40
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v5
-      - name: As it is
+      - run: brew install ffmpeg
+      - name: Get ready
         run: |
+          python3 companion/tests/demo_videos.py demo &
+          FAKE_CATALOG=$PWD/demo/catalog.json python3 companion/tests/serve_for_tests.py 8733 > companion.log 2>&1 &
+          python3 .github/screenshots.py screenshots > /dev/null 2>&1 &
           device=$(xcrun simctl list devices available | grep -E '^ +Apple Vision Pro' | tail -1 | grep -oE '[0-9A-F]{8}-[0-9A-F-]{27}' || true)
           [ -n "$device" ] || device=$(xcrun simctl create 'Apple Vision Pro' 'Apple Vision Pro')
           echo "DEVICE=$device" >> "$GITHUB_ENV"
-          date +%T; uptime; python3 .github/probe/threads.py 15
-          SECONDS=0; xcrun simctl bootstatus "$device" -b | tail -1; echo "=== started within $SECONDS seconds"
-          for _ in 1 2 3; do date +%T; uptime; python3 .github/probe/threads.py 70; sleep 75; done
-          xcrun simctl spawn "$device" launchctl list > running.txt
-          echo "=== $(wc -l < running.txt) services, $(awk '$1 != "-"' running.txt | wc -l) of them running:"
-          awk '$1 != "-" {print $3}' running.txt | sed 's/com.apple.//' | sort | paste -sd' ' -
-          xcrun simctl spawn "$device" launchctl disable system/com.apple.newsd
-          data=~/Library/Developer/CoreSimulator/Devices/$device/data
-          find "$data" -name "disabled*.plist" 2>/dev/null | while read -r file; do echo "$file"; plutil -p "$file"; done
-          xcrun simctl shutdown "$device"
-      - name: Without what the app never touches
+      - name: Build
         run: |
-          root=$(xcrun simctl list runtimes -j | python3 -c 'import json, sys; print([r for r in json.load(sys.stdin)["runtimes"] if r["identifier"].startswith("com.apple.CoreSimulator.SimRuntime.xrOS")][-1]["runtimeRoot"])')
-          ls "$root/System/Library/LaunchDaemons" "$root/System/Library/LaunchAgents" 2>/dev/null | grep plist | sed 's/.plist$//' | sort -u > all.txt
-          pattern='siri|assistant|intelligence|parsec|suggest|proactive|duet|spotlight|knowledge|news|weather|stocks|photo|mediaanalysis|health|homed|homekit|family|cloud|bird|maps|navd|geod|findmy|passd|wallet|appstore|itunes|commerce|amp|music|podcast|mail|calendar|remind|contacts|notes|imagent|identityservices|facetime|callservices|telephony|commcenter|rapport|sharingd|tips|feedback|diagnostic|analytics|aggregate|reportcrash|triald|mobileasset|softwareupdate|translation|speech|textunderstanding|linkd|contextservice|chronod|safari|adservices|adprivacy|managed|mdm|remotemanagement|apsd|biome|setstore|screentime|usagetracking|journal|fitness|sleep|games|gamed|donotdisturb|sirittsd|corespeech|fedstats|dprivacy|privacyaccounting|searchd|ctkd|akd|accountsd|promotedcontent|relevance|recents|financed|nearby'
-          grep -iE "$pattern" all.txt > off.txt; echo "=== $(wc -l < off.txt) of $(wc -l < all.txt) off"; sed 's/com.apple.//' off.txt | paste -sd' ' -
-          xcrun simctl erase "$DEVICE"
-          folder=~/Library/Developer/CoreSimulator/Devices/$DEVICE/data/private/var/db/com.apple.xpc.launchd
-          mkdir -p "$folder"
-          python3 - "$folder/disabled.plist" <<'END'
-          import plistlib, sys
-          plistlib.dump({label.strip(): True for label in open("off.txt")}, open(sys.argv[1], "wb"))
-          END
+          xcodebuild build-for-testing -project ReVision.xcodeproj -scheme ReVision -destination "platform=visionOS Simulator,id=$DEVICE" \
+            -derivedDataPath build | tail -1
+      - name: Start the simulator
+        run: |
           SECONDS=0; xcrun simctl bootstatus "$DEVICE" -b | tail -1; echo "=== started within $SECONDS seconds"
-          for _ in 1 2 3; do date +%T; uptime; python3 .github/probe/threads.py 70; sleep 75; done
+          date +%T; uptime
+      - name: Turn off what the app never touches
+        run: |
+          pattern='siri|assistant|intelligence|parsec|suggest|proactive|duet|spotlight|knowledge|news|weather|stocks|photo|mediaanalysis|health|homed|homekit|family|cloud|bird|maps|navd|geod|findmy|passd|wallet|appstore|itunes|commerce|\.ams|music|podcast|mail|calendar|calaccess|remind|contacts|notes|imagent|identityservices|facetime|callservices|telephony|commcenter|rapport|sharingd|tips|feedback|diagnosticext|analytics|aggregate|triald|mobileasset|assetsd|softwareupdate|translation|speech|textunderstanding|linkd|contextservice|contextstored|chronod|safari|adservices|adprivacy|managed|mdm|dmd|remotemanagement|apsd|biome|setstore|screentime|usagetracking|journal|fit|sleep|games|gamed|donotdisturb|fedstats|dprivacy|privacyaccounting|searchd|ctkd|akd|accountsd|promotedcontent|relevance|recents|financ|nearby|followup|routined|generative|modelcatalog|sirittsd|avatars|voicebanking|together|business|swcd|budd|cdpd|devicecheck|deviceaccess|heard|seserviced|fraud|storekit|axassets|statuskit|eligibility|userexperience|dasd'
+          xcrun simctl spawn "$DEVICE" launchctl list > running.txt
+          awk '{print $3}' running.txt | grep '^com.apple' | grep -iE "$pattern" > off.txt
+          echo "=== $(wc -l < off.txt) of $(wc -l < running.txt) to turn off"; sed 's/com.apple.//' off.txt | paste -sd' ' -
+          SECONDS=0
+          xargs -P 6 -I{} xcrun simctl spawn "$DEVICE" launchctl bootout user/foreground/{} < off.txt 2>&1 | sort | uniq -c | sort -rn | head -8
+          echo "=== took $SECONDS seconds"
           xcrun simctl spawn "$DEVICE" launchctl list > running.txt
           echo "=== $(wc -l < running.txt) services, $(awk '$1 != "-"' running.txt | wc -l) of them running:"
           awk '$1 != "-" {print $3}' running.txt | sed 's/com.apple.//' | sort | paste -sd' ' -
-          xcrun simctl spawn "$DEVICE" launchctl print-disabled system | head -20
+          for _ in 1 2; do date +%T; uptime; python3 .github/probe/threads.py 30; done
+      - name: Test
+        run: |
+          (while sleep 100; do date +%T; uptime; python3 .github/probe/threads.py 30; done) > busy.log 2>&1 &
+          run_tests() {
+            SECONDS=0
+            xcodebuild test-without-building -project ReVision.xcodeproj -scheme ReVision -destination "platform=visionOS Simulator,id=$DEVICE" \
+              -derivedDataPath build "$@" | grep -E "error:|Test Case|Test .*(passed|failed)|Test run" || true
+            echo "=== $* took $SECONDS seconds"
+          }
+          run_tests -only-testing:ReVisionTests
+          for test in test1PairAndSave test2WatchInTheWindow test4WatchAllAround test5PressTheDigitalCrown; do run_tests -only-testing:ReVisionUITests/TourTests/$test; done
+          cat busy.log
 
   bonjour:
     name: Can the app find the Mac (${{ matrix.runner }}, ${{ matrix.copy }})
