@@ -65,7 +65,7 @@ struct RemoteWindow: View {
         .frame(width: 640)
         .fixedSize(horizontal: false, vertical: true)  // the window grows only as far as this could shrink
         .animation(.default, value: playback.skipped)
-        .onAppear { playback.noticeChoices() }
+        .onAppear { playback.noticeSpeed() }
         .background { WindowWatcher { name in model.stage.opened(.remote, name: name) } }
         .onChange(of: isLeftBehind, initial: true) {
             if isLeftBehind { Task { await model.stage.handOverToMain(with: actions) } }

@@ -16,7 +16,7 @@ final class Playback {
     private(set) var skipped: SkipSegment?
     private(set) var problem: String?
     /// The video's captions, if it has any.
-    private var captions: Choice?
+    private var captions: Captions?
     /// The caption on screen, for the curved theater screen, which can't draw its own.
     private(set) var caption: String?
     /// How many quarter turns clockwise put the frames upright. Phones store some videos on their side or upside down.
@@ -35,15 +35,16 @@ final class Playback {
         }
     }
     var hasCaptions: Bool { captions != nil }
-    /// Goes by the headset's own setting, like the system's player, and so carries over to other videos and other apps.
+    /// Changes the headset's own setting, like the system's player, and so carries over to other videos and other apps.
     var showsCaptions: Bool {
         get { areCaptionsOn }
         set {
-            MACaptionAppearanceSetDisplayType(.user, newValue ? .alwaysOn : .forcedOnly)
-            areCaptionsOn = newValue
-            selectCaptions()
+            let setting: MACaptionAppearanceDisplayType = newValue ? .alwaysOn : .forcedOnly
+            MACaptionAppearanceSetDisplayType(.user, setting)
+            selectCaptions(by: setting)
         }
     }
+    /// Whether there are any at the moment. With the headset's setting on "Auto" they come and go by themselves.
     private var areCaptionsOn = false
 
     @ObservationIgnored private let library: Library
@@ -73,12 +74,15 @@ final class Playback {
         NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.saveProgress() }
         }
+        NotificationCenter.default.addObserver(forName: AVPlayerItem.mediaSelectionDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.noticeCaptions() }
+        }
         captionReader.onCaption = { [weak self] in self?.caption = $0 }
     }
 
-    /// What a video has to offer in several languages, and what suits the viewer best.
-    private struct Choice {
+    private struct Captions {
         var group: AVMediaSelectionGroup
+        /// The language that suits the viewer best.
         var option: AVMediaSelectionOption
     }
 
@@ -110,7 +114,6 @@ final class Playback {
         lastSaved = time
         plan = SkipPlan(segments: item.skipSegments, skipping: preferences.skipping)
         (turns, isSpatial) = (0, false)
-        areCaptionsOn = MACaptionAppearanceGetDisplayType(.user) == .alwaysOn
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         try? AVAudioSession.sharedInstance().setActive(true)
         (isLoading, playsOnceLoaded) = (true, true)
@@ -119,7 +122,6 @@ final class Playback {
 
     func close() {
         saveProgress()
-        noticeChoices()
         player.replaceCurrentItem(with: nil)
         pendingJumps = []
         isLoading = false
@@ -173,7 +175,6 @@ final class Playback {
     /// Corrects how the picture is unpacked, and remembers it for next time.
     func setLayout(_ layout: VideoLayout) {
         guard var item, item.layout != layout else { return }
-        noticeChoices()
         library.update(item.id) { $0.layout = layout }
         item.layout = layout
         self.item = item
@@ -182,12 +183,9 @@ final class Playback {
         Task { await load(item, at: time) }
     }
 
-    /// The system's player has a captions button and a speed menu of its own, so this asks it how those were left.
-    func noticeChoices() {
+    /// The system's player has a speed menu of its own, so this asks how that was left.
+    func noticeSpeed() {
         if player.defaultRate != speed { speed = player.defaultRate }
-        guard let captions, let current = player.currentItem else { return }
-        let selected = current.currentMediaSelection.selectedMediaOption(in: captions.group)
-        areCaptionsOn = selected.map { !$0.hasMediaCharacteristic(.containsOnlyForcedSubtitles) } ?? false
     }
 
     func saveProgress() {
@@ -202,8 +200,7 @@ final class Playback {
         do {
             let asset = try await PlayableAsset.make(from: library.mediaURL(for: item), layout: item.layout)
             let length = try await asset.load(.duration).seconds
-            let sound = await findChoice(of: .audible, except: .describesVideoForAccessibility, in: asset)
-            let captions = await findChoice(of: .legible, except: .containsOnlyForcedSubtitles, in: asset)
+            let captions = await findCaptions(in: asset)
             let picture = try await asset.loadTracks(withMediaType: .video).first?.load(.preferredTransform, .mediaCharacteristics)
             guard isCurrent(item) else { return }
             if length.isFinite, length > 0 { duration = length }
@@ -212,7 +209,6 @@ final class Playback {
             let playerItem = AVPlayerItem(asset: asset)
             playerItem.externalMetadata = metadata(for: item)
             playerItem.add(captionReader.output)
-            if let sound { playerItem.select(sound.option, in: sound.group) }
             problem = nil
             itemObservation = playerItem.observe(\.status) { [weak self] _, _ in
                 Task { @MainActor in self?.statusChanged() }
@@ -221,7 +217,7 @@ final class Playback {
             pendingJumps = [jump]  // the new item says it's at the start until it's where it should be
             player.replaceCurrentItem(with: playerItem)
             self.captions = captions
-            selectCaptions()
+            selectCaptions(by: MACaptionAppearanceGetDisplayType(.user))
             await player.seek(to: CMTime(seconds: time, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
             arrived(jump)
             guard player.currentItem === playerItem else { return }
@@ -264,18 +260,28 @@ final class Playback {
         if !isPlaying { saveProgress() }
     }
 
-    private func findChoice(of kind: AVMediaCharacteristic, except special: AVMediaCharacteristic, in asset: AVAsset) async -> Choice? {
-        guard let group = try? await asset.loadMediaSelectionGroup(for: kind) else { return nil }
-        let options = AVMediaSelectionGroup.mediaSelectionOptions(from: group.options, withoutMediaCharacteristics: [special])
-        let suited = AVMediaSelectionGroup.mediaSelectionOptions(from: options, filteredAndSortedAccordingToPreferredLanguages: Locale.preferredLanguages)
+    private func findCaptions(in asset: AVAsset) async -> Captions? {
+        guard let group = try? await asset.loadMediaSelectionGroup(for: .legible) else { return nil }
+        let options = AVMediaSelectionGroup.mediaSelectionOptions(from: group.options, withoutMediaCharacteristics: [.containsOnlyForcedSubtitles])
+        // The system's player remembers which ones were picked there.
+        let languages = MACaptionAppearanceCopySelectedLanguages(.user).takeRetainedValue() as? [String] ?? []
+        let suited = AVMediaSelectionGroup.mediaSelectionOptions(from: options, filteredAndSortedAccordingToPreferredLanguages: languages + Locale.preferredLanguages)
         let usual = options.first { $0 == group.defaultOption } ?? options.first
-        return (suited.first ?? usual).map { Choice(group: group, option: $0) }
+        return (suited.first ?? usual).map { Captions(group: group, option: $0) }
     }
 
-    private func selectCaptions() {
-        guard let captions else { return }
-        player.currentItem?.select(showsCaptions ? captions.option : nil, in: captions.group)
-        if !showsCaptions { caption = nil }
+    private func selectCaptions(by setting: MACaptionAppearanceDisplayType) {
+        // "Auto" is up to the system. It shows them to those who need them, such as when the video is in a foreign language.
+        if let captions, setting != .automatic {
+            player.currentItem?.select(setting == .alwaysOn ? captions.option : nil, in: captions.group)
+        }
+        noticeCaptions()
+    }
+
+    private func noticeCaptions() {
+        let selected = captions.flatMap { player.currentItem?.currentMediaSelection.selectedMediaOption(in: $0.group) }
+        areCaptionsOn = selected.map { !$0.hasMediaCharacteristic(.containsOnlyForcedSubtitles) } ?? false
+        if !areCaptionsOn { caption = nil }
     }
 
     private func metadata(for item: SavedVideo) -> [AVMetadataItem] {

@@ -266,6 +266,7 @@ class DownloadTests(CompanionTestCase):
         self.assertEqual((reply.status, len(media)), (200, job["media"]["bytes"]))
         streams = self.jobs.downloader._probe(self.jobs.get(job["id"]).media_path)["streams"]
         self.assertEqual([stream["codec_name"] for stream in streams], ["h264", "aac", "mov_text"])
+        self.assertEqual([stream["tags"]["language"] for stream in streams], ["und", "eng", "eng"])
         self.assertEqual(self.request("GET", f"/v1/jobs/{job['id']}/thumbnail")[1][:2], b"\xff\xd8")
 
         self.assertEqual(self.json("DELETE", f"/v1/jobs/{job['id']}")[0], 200)
@@ -302,7 +303,8 @@ class DownloadTests(CompanionTestCase):
         self.assertEqual(job["media"]["codec"], "hevc")
         probe = self.jobs.downloader._probe(self.jobs.get(job["id"]).media_path)
         self.assertEqual(companion.first_stream(probe, "video")["codec_tag_string"], "hvc1")
-        self.assertEqual(companion.first_stream(probe, "audio")["codec_name"], "aac")
+        sound = companion.first_stream(probe, "audio")
+        self.assertEqual((sound["codec_name"], sound["tags"]["language"]), ("aac", "eng"))
 
     def test_asking_twice_downloads_once(self):
         first = self.create()

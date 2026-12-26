@@ -6,7 +6,6 @@ If FAKE_CATALOG names the catalog.json that demo_videos.py writes, the videos in
 
 import json
 import os
-import shutil
 import subprocess
 import sys
 import time
@@ -60,16 +59,18 @@ for step in range(4 if video_id != "neverending" else 100_000):
 progress("picture", 400, 400, "finished")
 progress("sound", 50, 50, "finished")
 
+language = "jpn" if video_id == "foreignfilm" else "eng"
+spoken = ["-metadata:s:a:0", f"language={language}"] if "--embed-metadata" in sys.argv else []
 if known:
     path = folder / "source.mp4"
-    shutil.copy(known["media"], path)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", known["media"], "-map", "0", "-c", "copy", *spoken, str(path)], check=True)
 else:
     needs_conversion = video_id == "needsconvrt"
     path = folder / ("source.webm" if needs_conversion else "source.mp4")
     codecs = ["-c:v", "libvpx-vp9", "-deadline", "realtime", "-c:a", "libopus"] if needs_conversion else ["-c:v", "libx264", "-c:a", "aac"]
     picture = ["-f", "lavfi", "-i", "testsrc2=size=320x180:rate=30:duration=2"]
     sound = ["-f", "lavfi", "-i", "sine=duration=2"]
-    subprocess.run(["ffmpeg", "-v", "error", "-y", *picture, *sound, *codecs, "-pix_fmt", "yuv420p", str(path)], check=True)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", *picture, *sound, *codecs, *spoken, "-pix_fmt", "yuv420p", str(path)], check=True)
 subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(path), "-frames:v", "1", str(folder / "source.jpg")], check=True)
 if "--embed-subs" in sys.argv and path.suffix == ".mp4":
     captions, plain = folder / "source.en.srt", path.rename(folder / "source.plain.mp4")

@@ -73,10 +73,27 @@ struct SavingTests {
         playback.open(item, at: 0)
         #expect(await eventually { playback.hasCaptions && playback.time > 0.5 })
         playback.showsCaptions = false
-        #expect(playback.caption == nil)
-        playback.noticeChoices()
-        #expect(!playback.showsCaptions)
+        #expect(!playback.showsCaptions && playback.caption == nil)
         playback.close()
+    }
+
+    /// Most headsets are set to show captions to those who need them. That takes knowing which language a video is in.
+    @Test func captionsComeOnByThemselvesForForeignLanguages() async throws {
+        let setting = MACaptionAppearanceGetDisplayType(.user)
+        defer { MACaptionAppearanceSetDisplayType(.user, setting) }
+        MACaptionAppearanceSetDisplayType(.user, .automatic)
+        let playback = Playback(library: library, preferences: preferences)
+        for (id, isForeign) in [("ordinaryvid", false), ("foreignfilm", true)] {
+            downloads.save(try #require(YouTubeLink(videoID: id)))
+            #expect(await hasArrived(), "\(downloads.downloads)")
+            let item = try #require(library.items.first)
+            playback.open(item, at: 0)
+            #expect(await eventually { playback.hasCaptions && playback.time > 1 })
+            #expect(playback.showsCaptions == isForeign, "\(id)")
+            #expect(playback.caption == (isForeign ? "Hello from the captions" : nil), "\(id)")
+            playback.close()
+            library.delete(item)
+        }
     }
 
     @Test func cancellingStopsTheMacToo() async throws {

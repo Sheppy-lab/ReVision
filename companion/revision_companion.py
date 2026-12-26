@@ -353,6 +353,9 @@ class Downloader:
             "--write-info-json",
             "--write-thumbnail",
             "--convert-thumbnails", "jpg",
+            # This writes down which language is spoken. Without it, a headset set to show captions when they're needed
+            # shows them for every video. The chapters travel separately.
+            "--embed-metadata", "--no-embed-chapters", "--no-embed-info-json",
             "--paths", str(job.folder),
             "--output", "source.%(ext)s",
         ]  # fmt: skip

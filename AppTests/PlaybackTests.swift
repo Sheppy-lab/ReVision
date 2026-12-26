@@ -88,7 +88,7 @@ struct PlaybackTests {
     @Test func aSpeedChosenInTheWindowCountsInTheTheater() async throws {
         _ = try await open(seconds: 60)
         playback.player.defaultRate = 1.5
-        playback.noticeChoices()
+        playback.noticeSpeed()
         #expect(playback.speed == 1.5)
         playback.togglePlaying()
         #expect(await eventually { !playback.isPlaying })

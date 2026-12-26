@@ -81,6 +81,12 @@ edit("App/AppModel.swift", ("import SwiftUI\n", "import MediaAccessibility\nimpo
         await picture("2-theater-options")
         NotificationCenter.default.post(name: .init("OPTIONS"), object: nil)
         await wait(3)
+        // Loads the video again, without the system's player there.
+        playback.setLayout(VideoLayout(eyes: .topBottom))
+        await wait(8)
+        await picture("2-theater-another-format")
+        playback.setLayout(item.layout)
+        await wait(5)
         playback.showsCaptions = true
         await wait(4)
         await picture("3-theater-on")
@@ -137,17 +143,14 @@ edit("App/Player/Playback.swift", ("import AVFoundation\n", "import AVFoundation
             for option in captions?.group.options ?? [] {
                 Logger().notice("CAPTIONS option \\(option.displayName, privacy: .public), language \\(option.extendedLanguageTag ?? "none", privacy: .public), forced only \\(option.hasMediaCharacteristic(.containsOnlyForcedSubtitles), privacy: .public), default \\(option == captions?.group.defaultOption, privacy: .public)")
             }
-"""), ("""        guard let captions, let current = player.currentItem else { return }
-        let selected = """, """        guard let captions, let current = player.currentItem else { return }
-        Logger().notice("CAPTIONS taking over the choice")
-        let selected = """), ("""        self.preferences = preferences
+"""), ("""        self.preferences = preferences
 """, """        self.preferences = preferences
         NotificationCenter.default.addObserver(forName: AVPlayerItem.mediaSelectionDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.selectionChanged() }
         }
 """), ("""            let picture = try await asset""", """            let language = try? await asset.loadTracks(withMediaType: .audio).first?.load(.languageCode, .extendedLanguageTag)
             let picture = try await asset"""))
-edit("companion/tests/fake_ytdlp.py", (""""language=eng", str(path)]""", """"language=eng", *(["-metadata:s:a:0", "language=eng"] if video_id == "auroraedemo" else []), str(path)]"""))
+edit("companion/tests/fake_ytdlp.py", ('language = "jpn" if video_id == "foreignfilm" else "eng"', "language = dict(sunsetdemo1='jpn', desertde360='und', foreignfilm='jpn').get(video_id, 'eng')"))
 edit("UITests/TourTests.swift", ("""        let app = XCUIApplication()
         app.launch()
 """, """        let app = XCUIApplication()
