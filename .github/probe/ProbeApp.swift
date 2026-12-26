@@ -118,6 +118,10 @@ enum Script {
         Task {
             if ProcessInfo.processInfo.arguments.contains("crown") {
                 await crown(model)
+            } else if ProcessInfo.processInfo.arguments.contains("eyes") {
+                await eyes(model)
+                log("done")
+                exit(0)
             } else if ProcessInfo.processInfo.arguments.contains("leaving") {
                 await leaving(model)
                 log("done")
@@ -173,6 +177,21 @@ enum Script {
             state(model)
             sent = lines.count
             await send("log-\(way)", lines.joined(separator: "\n"))
+        }
+    }
+
+    /// Enters the theater a few times. TheaterScene has been changed to tell what it hears about the viewer.
+    private static func eyes(_ model: AppModel) async {
+        guard let sunset = await ready("sunsetdemo1", VideoLayout(), model) else { return log("nothing to do") }
+        for (number, surroundings) in ([.room, .dusk, .room] as [ViewingSettings.Surroundings]).enumerated() {
+            model.preferences.viewing = ViewingSettings(width: 1.3, distance: 1.6, elevation: -4)
+            model.preferences.viewing.surroundings = surroundings
+            log("--- visit \(number + 1), \(surroundings)")
+            model.play(sunset, inTheater: true)
+            try? await Task.sleep(for: .seconds(14))
+            await shoot("eyes-\(ProcessInfo.processInfo.arguments.last!)-\(number)-\(surroundings)", after: 0, model)
+            model.stage.askToLeave()
+            try? await Task.sleep(for: .seconds(7))
         }
     }
 

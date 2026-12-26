@@ -312,14 +312,21 @@ private final class PretendHeadset: StageActions, @MainActor CustomStringConvert
         space = .going
         await clock.sleep(for: .seconds(pace.spaceGoes))
         space = .closed
+        noticeNothingLeft()
         stage.closedSpace()
         noticeRemoteLeftBehind()
     }
 
     private func gone(_ name: String) {
         windows[name] = nil
+        noticeNothingLeft()
         stage.closedWindow(name: name)
         if !stage.hasWindows, stage.space == .backdrop { clock.start { [self] in await closeSpace() } }  // what the space's view does
+    }
+
+    /// Without anything open an app is in the background, and may not get to open a window.
+    private func noticeNothingLeft() {
+        if windows.isEmpty, space == .closed, !viewerClosedWindow { mishaps.append("nothing left at \(clock.now)") }
     }
 
     /// What the remote's view does.

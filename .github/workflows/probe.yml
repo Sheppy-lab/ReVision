@@ -310,6 +310,58 @@ jobs:
           grep -E "error:|Test Case" test.log
           grep -q "The Mac took no picture of 1-empty" test.log
 
+  eyes:
+    name: Where the viewer is (${{ matrix.runner }}, ${{ matrix.copy }})
+    if: contains(inputs.parts, 'eyes')
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(inputs.runners) }}
+        copy: [a, b]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - run: brew install ffmpeg
+      - name: Get ready
+        run: |
+          python3 companion/tests/demo_videos.py demo &
+          FAKE_CATALOG=$PWD/demo/catalog.json python3 companion/tests/serve_for_tests.py 8733 > companion.log 2>&1 &
+          python3 .github/screenshots.py screenshots > /dev/null 2>&1 &
+          device=$(xcrun simctl list devices available | grep -E '^ +Apple Vision Pro' | tail -1 | grep -oE '[0-9A-F]{8}-[0-9A-F-]{27}' || true)
+          [ -n "$device" ] || device=$(xcrun simctl create 'Apple Vision Pro' 'Apple Vision Pro')
+          echo "DEVICE=$device" >> "$GITHUB_ENV"
+      - name: Build
+        run: |
+          cp .github/probe/ProbeApp.swift App/ReVisionApp.swift
+          python3 .github/probe/eyes.py
+          set -o pipefail
+          xcodebuild build -project ReVision.xcodeproj -scheme ReVision -configuration Release -destination "platform=visionOS Simulator,id=$DEVICE" \
+            -derivedDataPath build | grep -E "error:|warning:|\*\* " | sort -u | tee build.log || { grep "error:" build.log | sed -E 's/^.*\/(App|AppTests|UITests)\//::error::\1\//'; exit 1; }
+      - name: Start the simulator
+        run: xcrun simctl bootstatus "$DEVICE" -b | tail -1
+      - name: Look
+        run: |
+          xcrun simctl install "$DEVICE" "$(find "$PWD/build/Build/Products" -maxdepth 2 -name ReVision.app | head -1)"
+          files=$(xcrun simctl get_app_container "$DEVICE" com.sheppylab.ReVision data)/Documents
+          until [ -f demo/catalog.json ]; do sleep 1; done
+          mkdir -p "$files"; cp demo/sunsetdemo1.mp4 "$files"
+          for number in 1 2 3 4 5 6 7 8; do
+            uptime
+            perl -e 'alarm 200; exec @ARGV' xcrun simctl launch --console-pty "$DEVICE" com.sheppylab.ReVision eyes $number 2>&1 | grep -E "eyes|---|picture|atal|rror|done" | cut -c1-400 || true
+            xcrun simctl terminate "$DEVICE" com.sheppylab.ReVision 2>/dev/null || true
+          done
+      - name: Print small copies of the screenshots
+        if: always()
+        run: |
+          shopt -s nullglob
+          for picture in screenshots/*.png; do
+            sips --resampleHeightWidthMax 600 -s format jpeg -s formatOptions 40 "$picture" --out small.jpg > /dev/null
+            echo "PICTURE $(basename "$picture" .png)"
+            base64 -b 4000 -i small.jpg
+            echo "END PICTURE"
+          done
+
   bonjour:
     name: Can the app find the Mac (${{ matrix.runner }}, ${{ matrix.copy }})
     if: contains(inputs.parts, 'bonjour')
