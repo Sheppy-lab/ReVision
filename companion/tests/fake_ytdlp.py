@@ -52,6 +52,8 @@ duration = known.get("duration", 2)
     )
 )
 
+if "--embed-subs" in sys.argv:
+    progress("source.en.vtt", 1, 1, "finished")  # captions come first
 for step in range(4 if video_id != "neverending" else 100_000):
     progress("picture", min(step, 3) * 100, 400)
     time.sleep(0.05)
@@ -69,4 +71,9 @@ else:
     sound = ["-f", "lavfi", "-i", "sine=duration=2"]
     subprocess.run(["ffmpeg", "-v", "error", "-y", *picture, *sound, *codecs, "-pix_fmt", "yuv420p", str(path)], check=True)
 subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(path), "-frames:v", "1", str(folder / "source.jpg")], check=True)
+if "--embed-subs" in sys.argv and path.suffix == ".mp4":
+    captions, plain = folder / "source.en.srt", path.rename(folder / "source.plain.mp4")
+    captions.write_text(f"1\n00:00:00,000 --> 00:00:{duration - 1:02},900\nHello from the captions\n")
+    combine = ["-i", str(plain), "-i", str(captions), "-map", "0", "-map", "1", "-c", "copy", "-c:s", "mov_text"]
+    subprocess.run(["ffmpeg", "-v", "error", "-y", *combine, "-metadata:s:s:0", "language=eng", str(path)], check=True)
 print(f"REVISION-FILE {path}", flush=True)

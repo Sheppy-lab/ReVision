@@ -76,7 +76,7 @@ final class DownloadCenter {
         do {
             switch download.stage {
             case .waiting:
-                let job = try await client.start(request(for: download))
+                let job = try await start(download, with: client)
                 change(id) { $0.update(from: job) }
             case .onMac:
                 guard let jobID = download.jobID else { throw CompanionError.jobMissing }
@@ -84,9 +84,14 @@ final class DownloadCenter {
                 change(id) { $0.update(from: job) }
             case .copying:
                 guard let jobID = download.jobID, let bytes = download.media?.bytes else { throw CompanionError.jobMissing }
-                try checkSpace(for: bytes)
-                thumbnails[id] = try? await client.thumbnail(for: jobID)
-                await transfers.copy(id, with: client.mediaRequest(for: jobID))
+                let thumbnail = try? await client.thumbnail(for: jobID)
+                let isCopying = await transfers.isCopying(id)  // since an earlier launch
+                try Task.checkCancellation()
+                thumbnails[id] = thumbnail
+                if !isCopying {
+                    try checkSpace(for: bytes)
+                    transfers.copy(id, with: client.mediaRequest(for: jobID))
+                }
                 return nil  // the transfer session reports from here on
             case .failed:
                 return nil
@@ -98,7 +103,9 @@ final class DownloadCenter {
         } catch CompanionError.jobMissing {
             change(id) { $0.restart() }
         } catch CompanionError.notPaired {
-            change(id) { $0.fail("Your Mac doesn't recognise this headset. Pair them again in Settings.") }
+            // The Mac lost its list of headsets. Settings then offers to pair again, after which this carries on.
+            if mac.client?.token == client.token { mac.forget() }
+            return .seconds(2)
         } catch CompanionError.refused(let message) {
             change(id) { $0.fail(message) }
         } catch is CancellationError {
@@ -109,12 +116,24 @@ final class DownloadCenter {
         return .seconds(1)
     }
 
+    /// Asks the Mac for a video. If the download is cancelled meanwhile, this still waits for the answer, because
+    /// that's what it takes to tell the Mac to stop.
+    private func start(_ download: PendingDownload, with client: CompanionClient) async throws -> CompanionJob {
+        let request = request(for: download)
+        let job = try await Task { try await client.start(request) }.value
+        guard self[download.id] != nil else {
+            try? await Task { try await client.remove(job.id) }.value
+            throw CancellationError()
+        }
+        return job
+    }
+
     private func request(for download: PendingDownload) -> CompanionClient.JobRequest {
         CompanionClient.JobRequest(
             link: download.link, quality: download.quality,
             // Newer headsets play AV1 themselves, which spares the Mac a long conversion.
             playsAV1: VTIsHardwareDecodeSupported(kCMVideoCodecType_AV1),
-            captions: preferences.savesCaptions ? Locale.current.language.languageCode?.identifier(.alpha2) : nil,
+            captions: preferences.savesCaptions ? Locale.current.language.languageCode?.identifier : nil,
             wantsSegments: !preferences.skipping.isEmpty)
     }
 

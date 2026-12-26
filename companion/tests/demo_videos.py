@@ -13,6 +13,8 @@ from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 WIDTH, HEIGHT = 960, 540
+# Long enough to look around in, and light enough for a simulator on a borrowed Mac. The pictures stand still anyway.
+SECONDS, FRAMES_PER_SECOND = 300, 5
 
 
 def mix(a, b, amount):
@@ -112,7 +114,7 @@ def right_eye(x, y):
 
 SCENES = {
     "sunsetdemo1": ("Sunset from the pier", "Slow Seas", [sunset], WIDTH, HEIGHT, "1920x1080", None),
-    "auroraedemo": ("Seven hours of aurora in one minute", "North by Night", [aurora], WIDTH, HEIGHT, "3840x2160", None),
+    "auroraedemo": ("Seven hours of aurora in five minutes", "North by Night", [aurora], WIDTH, HEIGHT, "3840x2160", None),
     "reefdemo180": ("Swimming through a reef", "Two Eyes Travel", [left_eye, right_eye], 640, 640, "3840x1920", "equi"),
     "desertde360": ("Alone in the desert", "Look Around", [desert], 1440, 720, "3840x1920", "equi"),
 }
@@ -127,10 +129,11 @@ def make(folder, video_id):
     filters = f"[0]{'split[k][m];[k]' if arrange else ''}{arrange}scale={size.replace('x', ':')}:flags=lanczos"
     source = ["-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{width}x{height * len(views)}", "-framerate", "1", "-i", "-"]
     sound = ["-f", "lavfi", "-i", "anoisesrc=color=brown:amplitude=0.05"]
-    encoding = ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "20", "-pix_fmt", "yuv420p", "-r", "30", "-c:a", "aac"]
-    command = ["ffmpeg", "-v", "error", "-y", *source, *sound, "-filter_complex", f"{filters},tpad=stop_mode=clone:stop_duration=59", "-t", "60"]
+    encoding = ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "26", "-pix_fmt", "yuv420p", "-r", str(FRAMES_PER_SECOND), "-g", "50", "-c:a", "aac"]
+    filters += f",tpad=stop_mode=clone:stop_duration={SECONDS - 1}"
+    command = ["ffmpeg", "-v", "error", "-y", *source, *sound, "-filter_complex", filters, "-t", str(SECONDS)]
     subprocess.run([*command, *encoding, str(path)], input=frames, check=True)
-    return video_id, {"title": title, "channel": channel, "media": str(path), "duration": 60, "format_note": projection}
+    return video_id, {"title": title, "channel": channel, "media": str(path), "duration": SECONDS, "format_note": projection}
 
 
 if __name__ == "__main__":

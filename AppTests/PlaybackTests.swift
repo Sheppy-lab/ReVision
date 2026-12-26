@@ -44,6 +44,30 @@ struct PlaybackTests {
         playback.close()
     }
 
+    @Test func changingTheFormatKeepsThePlace() async throws {
+        let movie = try await TestMovie.make(width: 320, height: 180, seconds: 60)
+        let item = SavedVideo(title: "Test", duration: 60, width: 320, height: 180, skipSegments: [SkipSegment(start: 0, end: 20, category: .sponsor)])
+        try library.add(item, movingMediaFrom: movie, thumbnail: nil)
+        playback.open(item, at: 40)
+        #expect(await eventually { playback.isPlaying && playback.time > 40 })
+        playback.close()
+
+        // The same again, corrected in the moment between loading and playing.
+        playback.open(item, at: 40)
+        for _ in 0..<100_000 where playback.player.currentItem == nil { await Task.yield() }
+        playback.setLayout(VideoLayout(eyes: .sideBySide))
+        #expect(await eventually { playback.player.currentItem?.asset is AVComposition && playback.isPlaying && playback.time > 40.5 })
+        #expect(playback.skipped == nil && playback.time < 59)
+        playback.togglePlaying()
+        #expect(await eventually { !playback.isPlaying })
+        playback.setLayout(VideoLayout())
+        #expect(await eventually { playback.player.currentItem?.asset is AVURLAsset })
+        try await Task.sleep(for: .seconds(1))
+        #expect(!playback.isPlaying, "a paused video should stay paused")
+        playback.close()
+        #expect(try #require(library.items.first).resumeTime > 40)
+    }
+
     @Test func aDamagedFileSaysSo() async throws {
         let file = URL.temporaryDirectory.appending(path: "\(UUID()).mp4")
         try Data("this is no video".utf8).write(to: file)

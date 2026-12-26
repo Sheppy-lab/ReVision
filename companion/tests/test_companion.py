@@ -108,6 +108,14 @@ class PairingTests(CompanionTestCase):
         self.assertNotEqual(self.pairing.code, "123456")
         self.assertEqual(self.json("POST", "/v1/pair", {"code": "123456"})[0], 403)
 
+    def test_guessing_only_goes_so_far(self):
+        for _ in range(20):
+            self.assertEqual(self.json("POST", "/v1/pair", {"code": "000000"})[1]["error"], "wrong_code")
+        self.assertEqual(self.json("POST", "/v1/pair", {"code": self.pairing.code})[1]["error"], "pairing_closed")
+        self.assertTrue(self.pairing.pair(self.pairing.code, "Another headset", "192.168.1.20"))
+        self.start()
+        self.pair()
+
     def test_the_code_can_be_typed_in_any_digits(self):
         self.assertIn("token", self.json("POST", "/v1/pair", {"code": "١٢٣ ٤٥٦"})[1])
         self.assertEqual(self.json("POST", "/v1/pair", {"code": "一二三"})[0], 403)
@@ -140,9 +148,9 @@ class StartingTests(unittest.TestCase):
         with socket.create_server(("127.0.0.1", 0)) as probe:
             self.port = probe.getsockname()[1]
 
-    def start(self):
+    def start(self, *before):
         """Starts it and waits until it's ready. Returns the process and what it said."""
-        command = [sys.executable, companion.__file__, "--port", str(self.port)]
+        command = [*before, sys.executable, companion.__file__, "--port", str(self.port)]
         process = subprocess.Popen(command, stdout=subprocess.PIPE, text=True)
         limit = threading.Timer(30, process.kill)
         limit.start()
@@ -174,6 +182,13 @@ class StartingTests(unittest.TestCase):
         process, _ = self.start()
         self.assertIn("name", self.ask("GET", "/v1/hello"))
         process.send_signal(signal.SIGHUP)
+        self.assertEqual(process.wait(20), 0)
+
+    def test_nohup_outlives_the_window(self):
+        process, _ = self.start("nohup")
+        process.send_signal(signal.SIGHUP)
+        self.assertIn("name", self.ask("GET", "/v1/hello"))
+        process.terminate()
         self.assertEqual(process.wait(20), 0)
 
     def test_a_second_copy_leaves_the_first_ones_work_alone(self):
@@ -217,6 +232,8 @@ class DownloadTests(CompanionTestCase):
 
         reply, media = self.request("GET", f"/v1/jobs/{job['id']}/media")
         self.assertEqual((reply.status, len(media)), (200, job["media"]["bytes"]))
+        streams = self.jobs.downloader._probe(self.jobs.get(job["id"]).media_path)["streams"]
+        self.assertEqual([stream["codec_name"] for stream in streams], ["h264", "aac", "mov_text"])
         self.assertEqual(self.request("GET", f"/v1/jobs/{job['id']}/thumbnail")[1][:2], b"\xff\xd8")
 
         self.assertEqual(self.json("DELETE", f"/v1/jobs/{job['id']}")[0], 200)
@@ -406,6 +423,9 @@ class DecisionTests(unittest.TestCase):
             job = companion.Job(id="1", folder=Path("."), video_id="ordinaryvid", captions=language)
             command = companion.Downloader().ytdlp_command(job)
             self.assertEqual(command[command.index("--sub-langs") + 1], wanted)
+
+    def test_titles_cannot_steer_the_terminal(self):
+        self.assertEqual(companion.printable("\x1b]0;boo\x07Café 日本 🎬\nmore"), " ]0;boo Café 日本 🎬 more")
 
     def test_version_dates(self):
         self.assertIsNone(companion.age_in_days("nightly"))

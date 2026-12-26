@@ -49,13 +49,37 @@ final class TourTests: XCTestCase {
         card("Sunset", in: app).tap()
         XCTAssert(back(in: app).waitForExistence(timeout: Self.patience))
         await picture("5-1-player", describing: app)
+
+        // ReVision's own tab sits under the player's controls.
         let viewing = app.buttons["Viewing"].firstMatch
-        if showControls(until: viewing, in: app) { viewing.tap() }
+        let watch = app.buttons["Watch in the theater"].firstMatch
+        for _ in 0..<3 where !watch.exists {
+            if showControls(until: viewing, in: app) { viewing.tap() }
+            _ = watch.waitForExistence(timeout: 10)
+        }
         await picture("5-2-viewing", describing: app)
+        continueAfterFailure = true  // whatever's wrong with the tab, the rest is worth a look too
+        XCTAssert(watch.exists, "The Viewing tab should open")
+        continueAfterFailure = false
+
+        // The theater is among the player's environments, and leaving it leads back to the same video.
+        let environments = app.switches["UIA.LinearMediaKit.PlaybackControls.environment-picker"].firstMatch
+        XCTAssert(showControls(until: environments, in: app))
+        environments.tap()
+        let theater = anything("ReVision Theater", in: app)
+        XCTAssert(theater.waitForExistence(timeout: 30))
+        await picture("5-3-environments", describing: app)
+        theater.tap()
+        XCTAssert(anything("Leave theater", in: app).waitForExistence(timeout: Self.patience))
+        await picture("5-4-theater")
+        anything("Leave theater", in: app).tap()
+        XCTAssert(back(in: app).waitForExistence(timeout: Self.patience))
+        await picture("5-5-window", describing: app)
+
         XCTAssert(showControls(until: back(in: app), in: app))
         back(in: app).tap()
         XCTAssert(card("Sunset", in: app).waitForExistence(timeout: Self.patience), "Back should lead to the library")
-        await picture("5-3-library")
+        await picture("5-6-library")
     }
 
     @MainActor
@@ -105,6 +129,12 @@ final class TourTests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
     }
 
+    /// Anything that goes by a name. A button that opens a menu or stays pressed isn't a button to the system.
+    @MainActor
+    private func anything(_ name: String, in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any)[name].firstMatch
+    }
+
     /// The way out of the system's player.
     @MainActor
     private func back(in app: XCUIApplication) -> XCUIElement {
@@ -129,7 +159,7 @@ final class TourTests: XCTestCase {
         let watch = app.buttons["Watch in the theater"].firstMatch
         XCTAssert(watch.waitForExistence(timeout: 30))
         watch.tap()
-        let options = app.buttons["Viewing options"].firstMatch
+        let options = anything("Viewing options", in: app)
         XCTAssert(options.waitForExistence(timeout: Self.patience))
         return options
     }

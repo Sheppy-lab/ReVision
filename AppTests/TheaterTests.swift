@@ -14,8 +14,10 @@ struct TheaterTests {
         playback = Playback(library: Library(store: try LibraryStore(root: folder)), preferences: Preferences(defaults: .init()))
     }
 
-    private func arrange(_ viewing: ViewingSettings, layout: VideoLayout = VideoLayout(), showsScreen: Bool = true) {
-        scene.arrange(.init(viewing: viewing, layout: layout, aspectRatio: 16 / 9, showsScreen: showsScreen), for: playback)
+    private func arrange(
+        _ viewing: ViewingSettings, layout: VideoLayout = VideoLayout(), aspectRatio: Float = 16 / 9, showsScreen: Bool = true
+    ) {
+        scene.arrange(.init(viewing: viewing, layout: layout, aspectRatio: aspectRatio, showsScreen: showsScreen), for: playback)
     }
 
     private var systemScreen: Entity? {
@@ -29,7 +31,7 @@ struct TheaterTests {
     @Test func aFlatScreenIsTheSystemsOwn() throws {
         arrange(ViewingSettings(curve: 0))
         let component = try #require(systemScreen?.components[VideoPlayerComponent.self])
-        #expect(component.desiredViewingMode == .mono)
+        #expect(component.desiredImmersiveViewingMode == .portal)
         #expect(curvedScreen == nil)
     }
 
@@ -41,6 +43,12 @@ struct TheaterTests {
         #expect(systemScreen == nil)
     }
 
+    @Test func anUprightVideoFitsTheSameSeat() throws {
+        arrange(ViewingSettings(width: 6, curve: 1), aspectRatio: 9 / 16)
+        #expect(abs(try #require(systemScreen).scale.y - 6 * 9 / 16) < 0.01)  // the system draws it a metre tall
+        #expect(curvedScreen == nil)
+    }
+
     @Test func threeDStaysOnTheSystemsScreenEvenWhenCurved() throws {
         arrange(ViewingSettings(curve: 1), layout: VideoLayout(eyes: .sideBySide))
         #expect(try #require(systemScreen?.components[VideoPlayerComponent.self]).desiredViewingMode == .stereo)
@@ -50,6 +58,8 @@ struct TheaterTests {
     @Test func immersiveVideoSurroundsTheViewer() throws {
         arrange(ViewingSettings(surroundings: .stars), layout: VideoLayout(eyes: .sideBySide, shape: .dome180))
         #expect(try #require(systemScreen?.components[VideoPlayerComponent.self]).desiredImmersiveViewingMode == .full)
+        // Wherever someone looks, there has to be something to tap, or a closed remote couldn't be brought back.
+        #expect(systemScreen?.components[CollisionComponent.self]?.shapes.count == 6)
     }
 
     @Test func theBackdropHasNoScreen() {

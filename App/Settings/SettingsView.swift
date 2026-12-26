@@ -99,7 +99,7 @@ private struct PairingForm: View {
             TextField("Code shown on your Mac", text: $code)
                 .keyboardType(.numberPad)
             Button("Pair") { Task { await pair() } }
-                .disabled(address == nil || code.count != 6 || isPairing)
+                .disabled(address == nil || code.filter(\.isNumber).count != 6 || isPairing)  // the Mac shows "123 456"
         } header: {
             Text("Your Mac")
         } footer: {

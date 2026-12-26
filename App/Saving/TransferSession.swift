@@ -27,9 +27,11 @@ final class TransferSession: NSObject {
         _ = session
     }
 
-    /// Starts copying, unless a copy of the same video is still going from an earlier launch.
-    func copy(_ id: UUID, with request: URLRequest) async {
-        guard await task(for: id) == nil else { return }
+    func isCopying(_ id: UUID) async -> Bool {
+        await task(for: id) != nil
+    }
+
+    func copy(_ id: UUID, with request: URLRequest) {
         let task = session.downloadTask(with: request)
         task.taskDescription = id.uuidString
         task.resume()

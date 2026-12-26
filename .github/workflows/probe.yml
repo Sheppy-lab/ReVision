@@ -1,0 +1,70 @@
+name: Probe (temporary)
+
+on:
+  push:
+    paths: [.github/probe/**, .github/workflows/probe.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: probe
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    name: Probe (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26, xcode-27]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - run: brew install ffmpeg
+      - name: Get ready
+        run: |
+          python3 companion/tests/demo_videos.py demo > demo.log 2>&1 &
+          python3 companion/tests/serve_for_tests.py 8733 > companion.log 2>&1 &
+          python3 .github/screenshots.py screenshots > /dev/null 2>&1 &
+          device=$(xcrun simctl list devices available | grep -E '^ +Apple Vision Pro' | tail -1 | grep -oE '[0-9A-F]{8}-[0-9A-F-]{27}' || true)
+          [ -n "$device" ] || device=$(xcrun simctl create 'Apple Vision Pro' 'Apple Vision Pro')
+          xcrun simctl boot "$device"
+          echo "DEVICE=$device" >> "$GITHUB_ENV"
+      - name: Build
+        run: |
+          cp .github/probe/ProbeApp.swift App/ReVisionApp.swift
+          sed -i '' 's/scene = TheaterScene()/scene = probedScene/' App/Theater/TheaterSpace.swift
+          set -o pipefail
+          xcodebuild build -project ReVision.xcodeproj -scheme ReVision -destination "platform=visionOS Simulator,id=$DEVICE" \
+            -derivedDataPath build | grep -E "error:|warning:|\*\* "
+      - name: Look for the companion from the Mac itself
+        run: |
+          sw_vers; xcodebuild -version; cat companion.log
+          dns-sd -B _revision._tcp > browse.log 2>&1 & looking=$!
+          sleep 6; kill $looking; cat browse.log
+      - name: Probe
+        run: |
+          xcrun simctl bootstatus "$DEVICE"
+          xcrun simctl install "$DEVICE" build/Build/Products/Debug-xrsimulator/ReVision.app
+          files=$(xcrun simctl get_app_container "$DEVICE" com.sheppylab.ReVision data)/Documents
+          until [ -f demo/catalog.json ]; do sleep 1; done
+          mkdir -p "$files"; cp demo/*.mp4 "$files"
+          perl -e 'alarm 900; exec @ARGV' xcrun simctl launch --console-pty "$DEVICE" com.sheppylab.ReVision | cut -c1-600 || true
+      - name: What the simulator complained about
+        if: always()
+        run: |
+          xcrun simctl spawn "$DEVICE" log show --last 20m --style compact \
+            --predicate 'process == "ReVision" AND (messageType == error OR messageType == fault)' \
+            | cut -c25-330 | sed -E 's/0x[0-9a-f]+//g; s/\[[0-9]+:[0-9a-f]+\]//g' | sort | uniq -c | sort -rn | head -90
+      - name: Print small copies of the screenshots
+        if: always()
+        run: |
+          shopt -s nullglob
+          for picture in screenshots/*.png; do
+            sips --resampleHeightWidthMax 900 -s format jpeg -s formatOptions 45 "$picture" --out small.jpg > /dev/null
+            echo "PICTURE $(basename "$picture" .png)"
+            base64 -b 4000 -i small.jpg
+            echo "END PICTURE"
+          done

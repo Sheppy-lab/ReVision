@@ -64,8 +64,10 @@ struct RemoteWindow: View {
         .padding(28)
         .frame(width: 640)
         .animation(.default, value: playback.skipped)
-        .task { await playback.noticeCaptions() }
-        .onAppear { model.isRemoteOpen = true }
+        .onAppear {
+            model.isRemoteOpen = true
+            playback.noticeCaptions()
+        }
         .onDisappear { model.isRemoteOpen = false }
     }
 }

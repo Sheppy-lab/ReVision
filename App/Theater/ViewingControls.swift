@@ -32,8 +32,8 @@ struct ViewingControls: View {
                 row("Distance", $preferences.viewing.distance, in: ViewingSettings.distances, value: length(preferences.viewing.distance))
                 row("Height", $preferences.viewing.elevation, in: ViewingSettings.elevations, value: "\(Int(preferences.viewing.elevation))°")
                 row("Curve", $preferences.viewing.curve, in: 0...1, value: percent(preferences.viewing.curve))
-                    // The system draws 3D itself, and only on a flat screen.
-                    .disabled(model.playback.layout.eyes != .mono)
+                    // The system draws 3D itself, and only on a flat screen. Upright videos stay flat too.
+                    .disabled(model.playback.layout.eyes != .mono || model.playback.aspectRatio <= 1)
                 row("Glow", $preferences.viewing.glow, in: 0...1, value: percent(preferences.viewing.glow))
             }
 

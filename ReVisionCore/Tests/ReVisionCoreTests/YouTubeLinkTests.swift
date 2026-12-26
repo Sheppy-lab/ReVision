@@ -33,6 +33,8 @@ struct YouTubeLinkTests {
     @Test func findsLinksInText() {
         #expect(YouTubeLink(text: "watch this!! (https://youtu.be/dQw4w9WgXcQ?t=43) so good")?.startTime == 43)
         #expect(YouTubeLink(text: "youtube.com/watch?v=dQw4w9WgXcQ")?.videoID == "dQw4w9WgXcQ")
+        #expect(YouTubeLink(text: "You have to see https://youtu.be/dQw4w9WgXcQ.")?.videoID == "dQw4w9WgXcQ")
+        #expect(YouTubeLink(text: "youtu.be/dQw4w9WgXcQ?t=1m30s!")?.startTime == 90)
         #expect(YouTubeLink(text: "youtu.be/nope then https://youtu.be/dQw4w9WgXcQ")?.videoID == "dQw4w9WgXcQ")
         #expect(YouTubeLink(text: "hello-world") == nil)  // eleven characters, but not a link
         #expect(YouTubeLink(text: "") == nil)

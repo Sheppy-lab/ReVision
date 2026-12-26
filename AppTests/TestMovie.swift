@@ -4,12 +4,13 @@ import AVFoundation
 nonisolated enum TestMovie {
     /// Every frame is red in its upper half and blue in its lower half.
     @concurrent
-    static func make(width: Int, height: Int, seconds: Int = 1) async throws -> URL {
+    static func make(width: Int, height: Int, seconds: Int = 1, turned: Bool = false) async throws -> URL {
         let url = URL.temporaryDirectory.appending(path: "\(UUID()).mp4")
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
         let input = AVAssetWriterInput(
             mediaType: .video,
             outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: width, AVVideoHeightKey: height])
+        if turned { input.transform = CGAffineTransform(rotationAngle: .pi / 2) }  // how phones store upright videos
         let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: nil)
         writer.add(input)
         guard writer.startWriting() else { throw writer.error ?? CocoaError(.fileWriteUnknown) }

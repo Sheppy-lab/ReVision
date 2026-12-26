@@ -49,6 +49,33 @@ struct SavingTests {
         #expect(try #require(library.items.first).lastPlayedAt != nil)
     }
 
+    @Test func captionsComeAlongInEveryFormat() async throws {
+        downloads.save(try #require(YouTubeLink(videoID: "ordinaryvid")))
+        #expect(await eventually { !library.items.isEmpty }, "\(downloads.downloads)")
+        var item = try #require(library.items.first)
+        let playback = Playback(library: library, preferences: preferences)
+        playback.showsCaptions = true
+        for layout in [VideoLayout(), VideoLayout(eyes: .sideBySide), VideoLayout(shape: .sphere360)] {
+            item.layout = layout
+            playback.open(item, at: 0)
+            #expect(await eventually(within: .seconds(10)) { playback.caption == "Hello from the captions" }, "\(layout), has captions: \(playback.hasCaptions)")
+            playback.close()
+            #expect(preferences.showsCaptions)
+        }
+    }
+
+    @Test func cancellingStopsTheMacToo() async throws {
+        let endless = try #require(YouTubeLink(videoID: "neverending"))
+        for moment in [0, 2, 10, 300] {
+            downloads.save(endless)
+            try await Task.sleep(for: .milliseconds(moment))
+            downloads.cancel(try #require(downloads.downloads.first).id)
+        }
+        // The Mac takes one video at a time, so another only gets through once it has let go of those.
+        downloads.save(try #require(YouTubeLink(videoID: "ordinaryvid")))
+        #expect(await eventually { !library.items.isEmpty }, "\(downloads.downloads)")
+    }
+
     @Test func aVideoThatCannotBeSavedSaysWhy() async throws {
         downloads.save(try #require(YouTubeLink(videoID: "unavailable")))
         #expect(await eventually { downloads.downloads.first?.isFailed == true })
@@ -65,6 +92,20 @@ struct SavingTests {
         #expect(!mac.isLookingForbidden)
         mac.stopLooking()
         #expect(mac.nearby.isEmpty)
+    }
+
+    @Test func pairingAgainPicksUpWhereItStopped() async throws {
+        Keychain.write("a token the Mac has never seen", to: "companion")
+        let stranger = MacConnection()
+        #expect(stranger.paired != nil)
+        let downloads = DownloadCenter(
+            library: library, mac: stranger, preferences: preferences, file: .temporaryDirectory.appending(path: UUID().uuidString),
+            transfers: TransferSession(identifier: UUID().uuidString))
+        downloads.save(try #require(YouTubeLink(videoID: "ordinaryvid")))
+        #expect(await eventually { stranger.paired == nil }, "Settings should offer to pair again")
+        #expect(downloads.downloads.first?.stage == .waiting)
+        try await stranger.pair(with: TestCompanion.address, code: "123 456")
+        #expect(await eventually { !library.items.isEmpty }, "\(downloads.downloads)")
     }
 
     @Test func pairingOutlastsTheApp() async throws {

@@ -1,4 +1,5 @@
 import Foundation
+import MediaAccessibility
 import ReVisionCore
 
 /// Choices that carry over from one launch to the next.
@@ -7,6 +8,7 @@ final class Preferences {
     var viewing: ViewingSettings { didSet { save(viewing, as: "viewing") } }
     var quality: VideoQuality { didSet { save(quality, as: "quality") } }
     var savesCaptions: Bool { didSet { save(savesCaptions, as: "savesCaptions") } }
+    var showsCaptions: Bool { didSet { save(showsCaptions, as: "showsCaptions") } }
     var skipping: Set<SkipSegment.Category> { didSet { save(skipping, as: "skipping") } }
 
     @ObservationIgnored private let defaults: UserDefaults
@@ -19,6 +21,7 @@ final class Preferences {
         viewing = load("viewing", default: ViewingSettings())
         quality = load("quality", default: .p1080)
         savesCaptions = load("savesCaptions", default: true)
+        showsCaptions = load("showsCaptions", default: MACaptionAppearanceGetDisplayType(.user) == .alwaysOn)
         skipping = load("skipping", default: [.sponsor])
     }
 

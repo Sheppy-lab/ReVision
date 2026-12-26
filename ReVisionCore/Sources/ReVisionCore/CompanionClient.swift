@@ -163,7 +163,8 @@ public struct CompanionClient: Sendable {
         let response: URLResponse
         do {
             (data, response) = try await URLSession.shared.data(for: request)
-        } catch let error as URLError where error.code != .cancelled {
+        } catch let error as URLError {
+            if error.code == .cancelled { throw CancellationError() }
             throw CompanionError.unreachable
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0

@@ -83,13 +83,17 @@ private nonisolated struct ImportedVideo: Sendable {
             guard try await asset.load(.isPlayable), let track = try await asset.loadTracks(withMediaType: .video).first else {
                 throw NotPlayable()
             }
-            let size = try await track.load(.naturalSize)
+            // Phones store upright videos on their side, along with how to turn them.
+            let (size, transform) = try await track.load(.naturalSize, .preferredTransform)
+            let picture = CGRect(origin: .zero, size: size).applying(transform)
             let duration = try await asset.load(.duration).seconds
             let title = source.deletingPathExtension().lastPathComponent
+            let ownLayout = try await PlayableAsset.ownLayout(of: asset)
             let bytes = try copy.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
             let item = SavedVideo(
                 title: title, duration: duration, fileName: "video.\(source.pathExtension)", byteCount: Int64(bytes),
-                width: Int(size.width), height: Int(size.height), layout: VideoLayout(guessedFromTitle: title))
+                width: Int(picture.width.rounded()), height: Int(picture.height.rounded()),
+                layout: ownLayout == VideoLayout() ? VideoLayout(guessedFromTitle: title) : ownLayout)
             return ImportedVideo(item: item, copy: copy)
         } catch {
             try? FileManager.default.removeItem(at: copy)

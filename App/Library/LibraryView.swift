@@ -85,11 +85,21 @@ struct LibraryView: View {
         Task {
             isAdding = true
             defer { isAdding = false }
+            var failures: [String] = []
             do {
-                for file in try result.get() { try await model.library.importVideo(from: file) }
+                for file in try result.get() {
+                    do {
+                        try await model.library.importVideo(from: file)
+                    } catch {
+                        failures.append("\(file.lastPathComponent): \(error.localizedDescription)")
+                    }
+                }
             } catch {
-                problem = Problem(title: "Couldn't add the video", message: error.localizedDescription)
+                failures.append(error.localizedDescription)
             }
+            guard !failures.isEmpty else { return }
+            let title = failures.count == 1 ? "Couldn't add a video" : "Couldn't add \(failures.count) videos"
+            problem = Problem(title: title, message: failures.joined(separator: "\n"))
         }
     }
 }

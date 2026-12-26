@@ -41,6 +41,7 @@ public struct YouTubeLink: Hashable, Codable, Sendable {
     public init?(text: String) {
         let separators = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "<>\"'()[]"))
         for word in text.components(separatedBy: separators) where word.lowercased().contains("youtu") {
+            let word = word.trimmingCharacters(in: CharacterSet(charactersIn: ".,;:!?…"))  // it may end the sentence
             let address = word.contains("://") ? word : "https://" + word
             if let url = URL(string: address), let link = YouTubeLink(url: url) {
                 self = link

@@ -93,9 +93,17 @@ struct SearchTests {
 struct VideoLayoutTests {
     @Test(arguments: [
         ("Swimming with sharks | VR180 3D 8K", VideoLayout(eyes: .sideBySide, shape: .dome180)),
-        ("Rome in 360° (4K)", VideoLayout(shape: .sphere360)),
+        ("Rome in a 360° video (4K)", VideoLayout(shape: .sphere360)),
         ("360 Video: Roller Coaster", VideoLayout(shape: .sphere360)),
+        ("Reef 180° VR", VideoLayout(eyes: .sideBySide, shape: .dome180)),
         ("Space Walk [3D SBS]", VideoLayout(eyes: .sideBySide)),
+        ("Some.Film.2009.1080p.3D.HOU.mkv", VideoLayout(eyes: .topBottom)),
+        ("Some.Film.2009.1080p.HSBS.mkv", VideoLayout(eyes: .sideBySide)),
+        ("[SBS Inkigayo] Live stage", VideoLayout()),
+        ("LAL vs HOU full game highlights", VideoLayout()),
+        ("Every Xbox 360 video game, ranked", VideoLayout()),
+        ("Galaxy Tab 3D gaming test", VideoLayout()),
+        ("Learn a 180° turn on skis", VideoLayout()),
         ("Xbox 360 retrospective", VideoLayout()),
         ("How 3D films work", VideoLayout()),
         ("My house tour", VideoLayout()),

@@ -94,21 +94,22 @@ public struct VideoLayout: Codable, Hashable, Sendable {
         self.shape = shape
     }
 
-    /// Guesses from the words uploaders put in titles. A wrong guess is one tap to fix, so only the
-    /// unmistakable ones count.
+    /// Guesses from the words uploaders put in titles. A wrong guess spoils an ordinary video, and a missed one
+    /// is quick to correct, so words with other meanings need company: SBS is also a broadcaster, and HOU a team.
     public init(guessedFromTitle title: String) {
         let words = Set(title.lowercased().split { !($0.isLetter || $0.isNumber || $0 == "°") }.map(String.init))
         func has(_ candidates: String...) -> Bool { !words.isDisjoint(with: candidates) }
         self.init()
-        if has("vr180", "180vr", "180°") {
+        if has("vr180", "180vr") || (has("180", "180°") && has("vr")) {
             shape = .dome180
             eyes = .sideBySide
-        } else if has("360°", "360vr", "vr360") || (has("360") && has("video", "vr")) {
+        } else if has("vr360", "360vr") || (has("360", "360°") && has("video", "vr") && !has("xbox")) {
             shape = .sphere360
         }
-        if has("sbs", "hsbs") {
+        let mentions3D = has("3d", "vr") || shape != .screen
+        if has("hsbs") || (has("sbs") && mentions3D) {
             eyes = .sideBySide
-        } else if has("htab", "hou") {
+        } else if has("htab") || (has("hou") && mentions3D) {
             eyes = .topBottom
         }
     }

@@ -14,7 +14,8 @@ final class Playback {
     /// The segment that was just jumped over, for as long as it's worth offering to go back.
     private(set) var skipped: SkipSegment?
     private(set) var problem: String?
-    private(set) var hasCaptions = false
+    /// The video's captions, if it has any.
+    private var captions: Captions?
     /// The caption on screen, for the curved theater screen, which can't draw its own.
     private(set) var caption: String?
 
@@ -27,8 +28,14 @@ final class Playback {
             if isPlaying { player.rate = speed }
         }
     }
-    var showsCaptions = false {
-        didSet { Task { await selectCaptions() } }
+    var hasCaptions: Bool { captions != nil }
+    /// Carries over from one video to the next.
+    var showsCaptions: Bool {
+        get { preferences.showsCaptions }
+        set {
+            preferences.showsCaptions = newValue
+            selectCaptions()
+        }
     }
 
     @ObservationIgnored private let library: Library
@@ -36,7 +43,10 @@ final class Playback {
     @ObservationIgnored private var plan = SkipPlan()
     @ObservationIgnored private var lastSaved = 0.0
     /// Jumps the player hasn't finished making. Until it has, it still reports the time it's leaving.
-    @ObservationIgnored private var pendingSeeks = 0
+    @ObservationIgnored private var pendingJumps: Set<UUID> = []
+    @ObservationIgnored private var isLoading = false
+    /// Correcting the format of a paused video shouldn't start it.
+    @ObservationIgnored private var playsOnceLoaded = true
     @ObservationIgnored private var observation: NSKeyValueObservation?
     @ObservationIgnored private var itemObservation: NSKeyValueObservation?
     @ObservationIgnored private var hideSkipNotice: Task<Void, Never>?
@@ -58,6 +68,12 @@ final class Playback {
         captionReader.onCaption = { [weak self] in self?.caption = $0 }
     }
 
+    private struct Captions {
+        var group: AVMediaSelectionGroup
+        /// The ones in the language that suits the viewer best.
+        var option: AVMediaSelectionOption
+    }
+
     var layout: VideoLayout { item?.layout ?? VideoLayout() }
 
     /// Width over height of the picture each eye sees.
@@ -77,13 +93,18 @@ final class Playback {
         plan = SkipPlan(segments: item.skipSegments, skipping: preferences.skipping)
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         try? AVAudioSession.sharedInstance().setActive(true)
+        (isLoading, playsOnceLoaded) = (true, true)
         Task { await load(item, at: time) }
     }
 
     func close() {
         saveProgress()
+        noticeCaptions()
         player.replaceCurrentItem(with: nil)
+        pendingJumps = []
+        isLoading = false
         item = nil
+        captions = nil
         problem = nil
         skipped = nil
         caption = nil
@@ -98,14 +119,15 @@ final class Playback {
     func seek(to time: Double) {
         let target = max(0, min(time, max(duration - 0.1, 0)))
         self.time = target
-        pendingSeeks += 1
+        let jump = UUID()
+        pendingJumps.insert(jump)
         player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
-            Task { @MainActor in self?.arrived() }
+            Task { @MainActor in self?.arrived(jump) }
         }
     }
 
-    private func arrived() {
-        pendingSeeks -= 1
+    private func arrived(_ jump: UUID) {
+        guard pendingJumps.remove(jump) != nil else { return }  // it belonged to a video that's gone
         jumps += 1
     }
 
@@ -124,16 +146,19 @@ final class Playback {
     /// Corrects how the picture is unpacked, and remembers it for next time.
     func setLayout(_ layout: VideoLayout) {
         guard var item, item.layout != layout else { return }
+        noticeCaptions()
         library.update(item.id) { $0.layout = layout }
         item.layout = layout
         self.item = item
+        if !isLoading { playsOnceLoaded = player.timeControlStatus != .paused }
+        isLoading = true
         Task { await load(item, at: time) }
     }
 
-    /// The window's own controls can switch captions too, so the remote asks how they were left.
-    func noticeCaptions() async {
-        guard let current = player.currentItem, let group = try? await current.asset.loadMediaSelectionGroup(for: .legible) else { return }
-        showsCaptions = current.currentMediaSelection.selectedMediaOption(in: group) != nil
+    /// The system's player has a captions button of its own, so this asks it how that was left.
+    func noticeCaptions() {
+        guard let captions, let current = player.currentItem else { return }
+        preferences.showsCaptions = current.currentMediaSelection.selectedMediaOption(in: captions.group) != nil
     }
 
     func saveProgress() {
@@ -148,6 +173,7 @@ final class Playback {
         do {
             let asset = try await PlayableAsset.make(from: library.mediaURL(for: item), layout: item.layout)
             let length = try await asset.load(.duration).seconds
+            let captions = await findCaptions(in: asset)
             guard self.item?.id == item.id, self.item?.layout == item.layout else { return }  // something else was opened meanwhile
             if length.isFinite, length > 0 { duration = length }
             let playerItem = AVPlayerItem(asset: asset)
@@ -157,11 +183,18 @@ final class Playback {
             itemObservation = playerItem.observe(\.status) { [weak self] _, _ in
                 Task { @MainActor in self?.statusChanged() }
             }
+            let jump = UUID()
+            pendingJumps = [jump]  // the new item says it's at the start until it's where it should be
             player.replaceCurrentItem(with: playerItem)
+            self.captions = captions
+            selectCaptions()
             await player.seek(to: CMTime(seconds: time, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
-            await selectCaptions()
-            player.play()
+            arrived(jump)
+            guard player.currentItem === playerItem else { return }
+            isLoading = false
+            if playsOnceLoaded { player.play() }
         } catch {
+            isLoading = false
             problem = error.localizedDescription
         }
     }
@@ -172,7 +205,7 @@ final class Playback {
     }
 
     private func tick(_ time: Double) {
-        guard item != nil, pendingSeeks == 0, time.isFinite else { return }
+        guard item != nil, pendingJumps.isEmpty, time.isFinite else { return }
         self.time = time
         if isPlaying, let segment = plan.segment(at: time) {
             seek(to: segment.end)
@@ -191,15 +224,15 @@ final class Playback {
         if !isPlaying { saveProgress() }
     }
 
-    private func selectCaptions() async {
-        guard let current = player.currentItem, let group = try? await current.asset.loadMediaSelectionGroup(for: .legible) else {
-            hasCaptions = false
-            return
-        }
-        let wanted = AVMediaSelectionGroup.mediaSelectionOptions(from: group.options, filteredAndSortedAccordingToPreferredLanguages: Locale.preferredLanguages)
-        let option = wanted.first ?? group.options.first
-        hasCaptions = option != nil
-        current.select(showsCaptions ? option : nil, in: group)
+    private func findCaptions(in asset: AVAsset) async -> Captions? {
+        guard let group = try? await asset.loadMediaSelectionGroup(for: .legible) else { return nil }
+        let suited = AVMediaSelectionGroup.mediaSelectionOptions(from: group.options, filteredAndSortedAccordingToPreferredLanguages: Locale.preferredLanguages)
+        return (suited.first ?? group.options.first).map { Captions(group: group, option: $0) }
+    }
+
+    private func selectCaptions() {
+        guard let captions else { return }
+        player.currentItem?.select(showsCaptions ? captions.option : nil, in: captions.group)
         if !showsCaptions { caption = nil }
     }
 

@@ -12,6 +12,7 @@ Xcode (3.9) is enough.
 from __future__ import annotations
 
 import argparse
+import collections
 import dataclasses
 import hashlib
 import hmac
@@ -63,7 +64,12 @@ ON_MAC = sys.platform == "darwin"
 
 
 def log(message: str) -> None:
-    print(f"{time.strftime('%H:%M:%S')}  {message}", flush=True)
+    print(f"{time.strftime('%H:%M:%S')}  {printable(message)}", flush=True)
+
+
+def printable(text: str) -> str:
+    """Titles are other people's words, and there are characters a Terminal obeys instead of showing."""
+    return "".join(character if character.isprintable() else " " for character in text)
 
 
 # MARK: Tools
@@ -677,17 +683,22 @@ class WrongCode(Exception):
     pass
 
 
+class PairingClosed(Exception):
+    pass
+
+
 class Pairing:
     """Swaps the code shown on the Mac for a token the headset keeps. Only token hashes are stored."""
 
-    ATTEMPTS = 5
+    ATTEMPTS = 5  # wrong codes before the Mac shows a new one
+    LIMIT = 20  # and before it stops listening to whoever sent them, or they could guess until one fits
 
     def __init__(self, path: Path, code: Optional[str] = None, delay: float = 1.0):
         self.path = path
         self.delay = delay
         self.lock = threading.Lock()
         self.code = code or self._new_code()
-        self.failures = 0
+        self.failures: "collections.Counter[str]" = collections.Counter()  # by network address
         try:
             self.devices = json.loads(path.read_text())
         except (OSError, ValueError):
@@ -697,18 +708,22 @@ class Pairing:
     def _new_code() -> str:
         return f"{secrets.randbelow(1_000_000):06}"
 
-    def pair(self, code: str, device: str) -> str:
+    def pair(self, code: str, device: str, address: str) -> str:
         with self.lock:  # one guess at a time, each wrong one slow
+            if self.failures[address] >= self.LIMIT:
+                raise PairingClosed
             digits = "".join(str(unicodedata.decimal(digit)) for digit in re.findall(r"\d", code))  # ١ is 1 too
             if not hmac.compare_digest(digits, self.code):
                 time.sleep(self.delay)
-                self.failures += 1
-                if self.failures >= self.ATTEMPTS:
-                    self.code, self.failures = self._new_code(), 0
+                self.failures[address] += 1
+                if self.failures[address] == self.LIMIT:
+                    log(f"Too many wrong codes from {address}. To pair it, stop the companion and start it again.")
+                if sum(self.failures.values()) % self.ATTEMPTS == 0:
+                    self.code = self._new_code()
                     log(f"Too many wrong codes. The new pairing code is {pretty(self.code)}")
                 raise WrongCode
             token = secrets.token_urlsafe(32)
-            self.failures = 0
+            del self.failures[address]
             self.devices[self._hash(token)] = {"name": device[:80], "paired": date.today().isoformat()}
             write_privately(self.path, json.dumps(self.devices, indent=2))
             return token
@@ -811,9 +826,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def _pair(self, body: dict) -> None:
         try:
-            token = self.server.pairing.pair(str(body.get("code", "")), str(body.get("device", "Vision Pro")))
+            code, device = str(body.get("code", "")), str(body.get("device", "Vision Pro"))
+            token = self.server.pairing.pair(code, device, self.client_address[0])
         except WrongCode:
             return self._fail(HTTPStatus.FORBIDDEN, "wrong_code", "That code doesn't match the one on your Mac.")
+        except PairingClosed:
+            message = "That's too many wrong codes. Stop the companion on your Mac and start it again for a new one."
+            return self._fail(HTTPStatus.FORBIDDEN, "pairing_closed", message)
         log(f"Paired with {body.get('device', 'Vision Pro')}")
         self._send_json({"token": token, "name": self.server.name})
 
@@ -1013,7 +1032,8 @@ def main() -> int:
 
     announcement = advertise(name, hostname, options.port)
     for ending in (signal.SIGTERM, signal.SIGHUP):  # the second is what closing the Terminal window sends
-        signal.signal(ending, lambda *_: sys.exit(0))
+        if signal.getsignal(ending) is not signal.SIG_IGN:  # nohup asks to outlive the window
+            signal.signal(ending, lambda *_: sys.exit(0))
     try:
         server.serve_forever()
     except KeyboardInterrupt:

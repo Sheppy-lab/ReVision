@@ -24,6 +24,15 @@ jobs:
       # The python3 that comes with Xcode, which is what most Macs have.
       - run: /usr/bin/python3 -m unittest discover companion/tests
       - run: swift test --package-path ReVisionCore
+      - name: Try the real YouTube (temporary)
+        continue-on-error: true
+        timeout-minutes: 6
+        run: |
+          /usr/bin/python3 .github/real_video.py || true
+          for search in "360 video 4k" "vr180 3d video"; do
+            yt-dlp --simulate --ignore-errors --print '%(id)s %(title).60s' \
+              --print '%(formats.:.{format_note,width,height,vcodec,ext})j' "ytsearch2:$search" || true
+          done
 
   app:
     name: App (${{ matrix.runner }})
@@ -49,14 +58,26 @@ jobs:
           [ -n "$device" ] || device=$(xcrun simctl create 'Apple Vision Pro' 'Apple Vision Pro')
           xcrun simctl boot "$device"
           echo "DEVICE=$device" >> "$GITHUB_ENV"
-      - name: Build and test
+      - name: Build
+        id: build
         run: >
-          set -o pipefail;
-          xcodebuild test
+          xcodebuild build-for-testing
           -project ReVision.xcodeproj -scheme ReVision
           -destination "platform=visionOS Simulator,id=$DEVICE"
           -derivedDataPath build
-          | tee build.log
+      - name: Test the parts
+        run: >
+          xcodebuild test-without-building -only-testing:ReVisionTests
+          -project ReVision.xcodeproj -scheme ReVision
+          -destination "platform=visionOS Simulator,id=$DEVICE"
+          -derivedDataPath build
+      - name: Walk through the app
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: >
+          xcodebuild test-without-building -only-testing:ReVisionUITests
+          -project ReVision.xcodeproj -scheme ReVision
+          -destination "platform=visionOS Simulator,id=$DEVICE"
+          -derivedDataPath build
       - name: Print small copies of the screenshots
         if: always()
         run: |
@@ -76,6 +97,7 @@ jobs:
           path: screenshots
           if-no-files-found: ignore
       - name: Build for the headset itself
+        if: ${{ !cancelled() }}
         run: >
           xcodebuild build
           -project ReVision.xcodeproj -scheme ReVision -configuration Release

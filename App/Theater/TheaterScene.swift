@@ -67,7 +67,9 @@ final class TheaterScene {
             return
         }
 
-        let wanted: Surface = new.layout == VideoLayout() && new.viewing.curveRadius != nil ? .curved : .system(new.layout)
+        // Bending an upright picture gains nothing, and the system knows how to turn the ones phones store sideways.
+        let isCurved = new.layout == VideoLayout() && new.aspectRatio > 1 && new.viewing.curveRadius != nil
+        let wanted: Surface = isCurved ? .curved : .system(new.layout)
         if wanted != surface {
             removeScreen()
             surface = wanted
@@ -88,7 +90,8 @@ final class TheaterScene {
 
     private func systemScreen(for player: AVPlayer, layout: VideoLayout) -> Entity {
         var component = VideoPlayerComponent(avPlayer: player)
-        component.desiredViewingMode = layout.eyes == .mono ? .mono : .stereo
+        // Only matters to videos with a picture for each eye. Spatial ones have that without `layout` saying so.
+        component.desiredViewingMode = .stereo
         component.desiredImmersiveViewingMode = layout.shape == .screen ? .portal : .full
         let entity = Entity()
         entity.components.set(component)
@@ -100,11 +103,22 @@ final class TheaterScene {
         ModelEntity(mesh: .generatePlane(width: 1, height: 1), materials: [VideoMaterial(avPlayer: player)])
     }
 
+    /// Something to tap when the picture is all around: six walls, because a look from inside a ball never meets it.
+    private static let surroundings: [ShapeResource] = {
+        let directions: [SIMD3<Float>] = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]
+        return directions.map { direction in
+            let size = SIMD3<Float>(repeating: 10) - abs(direction) * 9.9
+            return ShapeResource.generateBox(size: size).offsetBy(translation: direction * 5)
+        }
+    }()
+
     /// Sizes the screen, the glow and the caption.
     private func layOut() {
         guard let arrangement, let surface else { return }
         let viewing = arrangement.viewing
-        let (width, height) = (viewing.width, viewing.width / arrangement.aspectRatio)
+        // The width is that of a 16:9 screen. Narrower pictures get its height, or upright ones would tower.
+        let height = viewing.width / max(arrangement.aspectRatio, 16 / 9)
+        let width = height * arrangement.aspectRatio
         let radius = surface == .curved ? viewing.curveRadius : nil
 
         switch surface {
@@ -115,6 +129,7 @@ final class TheaterScene {
             screen.components.set(CollisionComponent(shapes: [.generateBox(width: arrangement.aspectRatio, height: 1, depth: 0.01)]))
         case .system:
             screen.scale = .one
+            screen.components.set(CollisionComponent(shapes: Self.surroundings))
         case .curved:
             let data = ScreenGeometry.screen(width: width, height: height, radius: radius, cornerRadius: width * 0.012)
             guard let mesh = try? MeshResource.make(from: data) else { return }

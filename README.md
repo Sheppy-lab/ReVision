@@ -18,9 +18,11 @@ YouTube changes often, and yt-dlp is updated to match, so keeping downloads work
 
 You need a Mac with [Homebrew](https://brew.sh) and Xcode 26 or later, on the same network as your Vision Pro.
 
-1. **Start the companion.** In Terminal, from this folder:
+1. **Start the companion.** In Terminal:
 
    ```sh
+   git clone https://github.com/Sheppy-lab/ReVision.git
+   cd ReVision
    brew install yt-dlp deno ffmpeg
    python3 companion/revision_companion.py
    ```
