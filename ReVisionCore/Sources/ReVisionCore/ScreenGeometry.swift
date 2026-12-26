@@ -48,6 +48,17 @@ public enum ScreenGeometry {
         return rounded.reversed().map { -$0 } + middle + rounded
     }
 
+    /// The same bend made of flat strips, for what can't be round. Each is given by its middle, how far it's turned
+    /// around the vertical axis (counterclockwise, seen from above), and its width.
+    public static func strips(width: Float, radius: Float) -> [(middle: SIMD3<Float>, turn: Float, width: Float)] {
+        let count = 16
+        let step = width / radius / Float(count)
+        return (0..<count).map { index in
+            let angle = (Float(index) + 0.5 - Float(count) / 2) * step
+            return ([radius * sin(angle), 0, radius * (1 - cos(angle))], -angle, 2 * radius * tan(step / 2))
+        }
+    }
+
     /// Which way someone faces, in radians counterclockwise from straight ahead (-Z), given where their
     /// headset looks and which way its top points.
     public static func heading(looking forward: SIMD3<Float>, up: SIMD3<Float>) -> Float {

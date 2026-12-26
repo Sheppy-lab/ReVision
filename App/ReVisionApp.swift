@@ -17,8 +17,9 @@ struct ReVisionApp: App {
             WindowPlacement(context.windows.first { $0.id == SceneID.remote }.map { .above($0) })
         }
 
-        // The controls while a video fills the theater. The system puts this one within arm's reach.
-        WindowGroup(id: SceneID.remote) {
+        // The controls while a video fills the theater. The system puts this one within arm's reach, and there's never
+        // more than one of it, however often it's asked for.
+        Window("Theater Remote", id: SceneID.remote) {
             RemoteWindow()
                 .environment(model)
         }

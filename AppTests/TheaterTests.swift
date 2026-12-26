@@ -58,6 +58,17 @@ struct TheaterTests {
         #expect(systemScreen == nil)
     }
 
+    @Test func theCurvedScreenIsOnlyTappedWhereItIs() throws {
+        arrange(ViewingSettings(width: 13, distance: 4, curve: 1))
+        let screen = try #require(curvedScreen)
+        let picture = try #require(screen.components[ModelComponent.self]).mesh.bounds
+        let shapes = try #require(screen.components[CollisionComponent.self]).shapes.map(\.bounds)
+        // Together they cover the whole bend, and the ones in the middle stay back there with it.
+        let all = shapes.reduce(shapes[0]) { $0.union($1) }
+        #expect(abs(all.min - picture.min).max() < 0.15 && abs(all.max - picture.max).max() < 0.15, "\(all), not \(picture)")
+        #expect(shapes[7].max.z < 0.15 && shapes[8].max.z < 0.15)
+    }
+
     @Test func anUprightVideoFitsTheSameSeat() throws {
         arrange(ViewingSettings(width: 6), aspectRatio: 9 / 16)
         #expect(abs(try #require(systemScreen).scale.y - 6 * 9 / 16) < 0.01)  // the system draws it a metre tall

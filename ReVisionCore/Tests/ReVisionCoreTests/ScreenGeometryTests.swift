@@ -46,6 +46,33 @@ struct ScreenGeometryTests {
         #expect(mesh.positions.allSatisfy { $0.z >= 0 })  // the sides come forward
     }
 
+    /// RealityKit's pictures start at the bottom left.
+    @Test(arguments: [nil, 5] as [Float?]) func pictureIsTheRightWayRound(radius: Float?) throws {
+        let mesh = ScreenGeometry.screen(width: 8, height: 3, radius: radius)
+        let (first, last) = (try #require(mesh.positions.first), try #require(mesh.positions.last))
+        #expect(first.x < -3 && first.y == -1.5 && mesh.textureCoordinates.first == [0, 0])
+        #expect(last.x > 3 && last.y == 1.5 && mesh.textureCoordinates.last == [1, 1])
+    }
+
+    @Test func stripsFollowTheBend() throws {
+        let (width, radius): (Float, Float) = (8, 5)
+        let strips = ScreenGeometry.strips(width: width, radius: radius)
+        let ends = strips.map { strip in
+            let half = SIMD3(cos(strip.turn), 0, -sin(strip.turn)) * strip.width / 2
+            return (left: strip.middle - half, right: strip.middle + half)
+        }
+        // They touch each other, never stray from the screen by more than a few centimetres, and reach both of its ends.
+        for (one, next) in zip(ends, ends.dropFirst()) { #expect(abs(one.right - next.left).max() < 1e-3) }
+        for end in ends.flatMap({ [$0.left, $0.right] }) {
+            let away = SIMD2(end.x, end.z - radius)
+            #expect(Swift.abs((away * away).sum().squareRoot() - radius) < 0.03)
+        }
+        let screen = ScreenGeometry.screen(width: width, height: 3, radius: radius).positions
+        let (first, last) = (try #require(screen.first), try #require(screen.last))
+        #expect(Swift.abs(ends[0].left.x - first.x) < 0.03 && Swift.abs(ends[0].left.z - first.z) < 0.03)
+        #expect(Swift.abs(ends[15].right.x - last.x) < 0.03 && Swift.abs(ends[15].right.z - last.z) < 0.03)
+    }
+
     /// Looking further and further up, until they're on their back with their head tipped, changes nothing
     /// about which way someone faces.
     @Test(arguments: [0, 0.7, -2.5], [-80, -30, 0, 30, 60, 90, 100] as [Float])
@@ -64,11 +91,17 @@ struct ScreenGeometryTests {
         #expect(abs((offset * offset).sum().squareRoot() - 6) < 1e-4)
         #expect(abs(offset.y - 6 * sin(elevation * .pi / 180)) < 1e-4)
 
-        // Rotating the screen's +Z must give the direction back to the viewer.
-        let axis = SIMD3(q.x, q.y, q.z)
-        let twice = 2 * ScreenGeometry.cross(axis, [0, 0, 1])
-        let facing = SIMD3<Float>(0, 0, 1) + q.w * twice + ScreenGeometry.cross(axis, twice)
-        #expect(abs((facing + offset / 6)).max() < 1e-4)
+        func turned(_ direction: SIMD3<Float>) -> SIMD3<Float> {
+            let axis = SIMD3(q.x, q.y, q.z)
+            let twice = 2 * ScreenGeometry.cross(axis, direction)
+            return direction + q.w * twice + ScreenGeometry.cross(axis, twice)
+        }
+        // The screen's front points back at the viewer, its right is on their right, and its top is up. Right above
+        // them, the top is behind their head.
+        #expect(abs((turned([0, 0, 1]) + offset / 6)).max() < 1e-4)
+        #expect(abs(turned([1, 0, 0]) - [cos(heading), 0, -sin(heading)]).max() < 1e-4)
+        let top = turned([0, 1, 0])
+        #expect(elevation < 90 ? top.y > 0.2 : abs(top - [sin(heading), 0, cos(heading)]).max() < 1e-4)
     }
 
     @Test func starsSurroundTheViewer() {

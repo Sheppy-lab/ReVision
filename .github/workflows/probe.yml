@@ -40,6 +40,8 @@ jobs:
         run: |
           cp .github/probe/ProbeApp.swift App/ReVisionApp.swift
           cp .github/probe/CrownTests.swift UITests/TourTests.swift
+          sed -i '' 's/^    init() {$/    init() { print("PROBE a theater was built")/' App/Theater/TheaterScene.swift
+          grep -n "a theater was built" App/Theater/TheaterScene.swift
           set -o pipefail
           xcodebuild build-for-testing -project ReVision.xcodeproj -scheme ReVision -destination "platform=visionOS Simulator,id=$DEVICE" \
             -derivedDataPath build | grep -E "error:|warning:|\*\* " | sort -u | tee build.log || { grep "error:" build.log | sed -E 's/^.*\/(App|AppTests|UITests)\//::error::\1\//'; exit 1; }
@@ -49,8 +51,15 @@ jobs:
           xcrun simctl install "$DEVICE" "$(find "$PWD/build/Build/Products" -maxdepth 2 -name ReVision.app | head -1)"
           files=$(xcrun simctl get_app_container "$DEVICE" com.sheppylab.ReVision data)/Documents
           until [ -f demo/catalog.json ]; do sleep 1; done
+          printf '1\n00:00:00,000 --> 00:05:00,000\nThis is what a long line of a caption looks like when it is\nas long as it gets, from its first word to the very last.\n' > long.srt
+          ffmpeg -v error -y -i demo/sunsetdemo1.mp4 -i long.srt -map 0 -map 1 -c copy -c:s mov_text -metadata:s:s:0 language=eng demo/captioned.mp4
           mkdir -p "$files"; cp demo/*.mp4 "$files"
-          perl -e 'alarm 900; exec @ARGV' xcrun simctl launch --console-pty "$DEVICE" com.sheppylab.ReVision | cut -c1-600 || true
+          perl -e 'alarm 900; exec @ARGV' xcrun simctl launch --console-pty "$DEVICE" com.sheppylab.ReVision > probe.log 2>&1 &
+          for _ in $(seq 1 600); do grep -q "knock now\|PROBE.*done" probe.log && break; sleep 1; done
+          sleep 5
+          xcrun simctl launch "$DEVICE" com.sheppylab.ReVision
+          for _ in $(seq 1 120); do grep -q "PROBE.*done" probe.log && break; sleep 1; done
+          cut -c1-600 probe.log
       - name: Press the Digital Crown
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |

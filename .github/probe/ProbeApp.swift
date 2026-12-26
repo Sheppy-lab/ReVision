@@ -29,7 +29,7 @@ struct ProbeApp: App {
             return WindowPlacement(.above(remote))
         }
 
-        WindowGroup(id: SceneID.remote) {
+        Window("Theater Remote", id: SceneID.remote) {
             RemoteWindow()
                 .environment(model)
                 .modifier(Watched(name: "remote"))
@@ -167,54 +167,65 @@ enum Script {
     }
 
     private static func run(_ model: AppModel) async {
-        guard let sunset = await ready("sunsetdemo1", VideoLayout(), model),
-            let reef = await ready("reefdemo180", VideoLayout(eyes: .sideBySide, shape: .dome180), model),
-            let desert = await ready("desertde360", VideoLayout(shape: .sphere360), model)
+        guard let sunset = await ready("sunsetdemo1", VideoLayout(), model), let captioned = await ready("captioned", VideoLayout(), model)
         else { return }
         let preferences = model.preferences
-
-        log("--- the light, by how bright the space claims to be")
-        preferences.viewing.glow = 0
-        model.play(sunset, inTheater: true)
-        await shoot("10-room", after: 12, model)
-        preferences.viewing.surroundings = .void
-        let levels: [(String, ImmersiveContentBrightness)] = [
-            ("automatic", .automatic), ("bright", .bright), ("dim", .dim), ("dark", .dark), ("custom-1", .custom(1)), ("custom-0", .custom(0)),
-        ]
-        for (index, (name, level)) in levels.enumerated() {
-            Light.shared.brightness = level
-            await shoot("\(11 + index)-void-\(name)", after: 6, model)
-        }
-        Light.shared.brightness = .automatic
-        model.playback.open(reef, at: 0)
-        await shoot("20-reef-automatic", after: 8, model)
-        Light.shared.brightness = .dark
-        await shoot("21-reef-dark", after: 6, model)
-        Light.shared.brightness = .automatic
-        model.playback.open(desert, at: 0)
-        await shoot("22-desert-automatic", after: 8, model)
-
-        log("--- out, and back in from the player, again and again")
         preferences.viewing = ViewingSettings()
-        model.playback.open(sunset, at: 0)
-        await shoot("30-theater", after: 8, model)
-        for visit in 1...3 {
-            model.leaveTheater()
-            await shoot("3\(visit)-window", after: 12, model)
-            model.enterTheater()
-            await shoot("3\(visit)-theater", after: 12, model)
+
+        log("--- into the theater")
+        model.play(sunset, inTheater: true)
+        await shoot("10-theater", after: 12, model)
+
+        log("--- twenty steps of a slider")
+        for step in 0..<20 {
+            preferences.viewing.width = 4.5 + Float(step) * 0.05
+            try? await Task.sleep(for: .milliseconds(100))
         }
 
-        log("--- the app itself closes the space without asking for the window")
-        await actions["remote"]?.dismissImmersiveSpace()
-        await shoot("40-closed", after: 12, model)
-
-        log("--- closing the window in front of a backdrop")
-        model.playback.close()
-        _ = await actions["main"]?.openImmersiveSpace(id: SceneID.theater)
-        await shoot("41-backdrop", after: 8, model)
-        actions["main"]?.dismissWindow(id: SceneID.main)
-        try? await Task.sleep(for: .seconds(8))
+        log("--- the remote, closed and then asked for three times at once, and once more")
+        actions["space"]?.dismissWindow(id: SceneID.remote)
+        try? await Task.sleep(for: .seconds(5))
         state(model)
+        for _ in 0..<3 { actions["space"]?.openWindow(id: SceneID.remote) }
+        await shoot("11-remote", after: 8, model)
+        actions["space"]?.openWindow(id: SceneID.remote)
+        await shoot("12-remote-again", after: 4, model)
+
+        log("--- captions on a bent screen")
+        preferences.showsCaptions = true
+        model.playback.open(captioned, at: 5)
+        for (name, viewing) in [
+            ("13-front-row", ViewingSettings(width: 13, distance: 8, elevation: 8, curve: 0.6)),
+            ("14-cinema-curved", ViewingSettings(width: 12, distance: 12, elevation: 4, curve: 1)),
+            ("15-close-curved", ViewingSettings(width: 13, distance: 4, elevation: 8, curve: 1)),
+        ] {
+            preferences.viewing = viewing
+            await shoot(name, after: 8, model)
+        }
+        preferences.viewing = ViewingSettings()
+
+        log("--- leaving, and the space closes before the window is there")
+        model.playback.player.play()
+        try? await Task.sleep(for: .seconds(1))
+        state(model)
+        model.leaveTheater()
+        try? await Task.sleep(for: .milliseconds(100))
+        await actions["space"]?.dismissImmersiveSpace()
+        state(model)
+        await shoot("20-closed", after: 10, model)
+
+        log("--- a backdrop, then the theater from there")
+        model.playback.close()
+        preferences.viewing.surroundings = .stars
+        _ = await actions["main"]?.openImmersiveSpace(id: SceneID.theater)
+        await shoot("21-backdrop", after: 8, model)
+        model.play(sunset, inTheater: true)
+        await shoot("22-theater", after: 10, model)
+
+        log("--- nothing but the screen, and someone opens the app from the Home View")
+        actions["space"]?.dismissWindow(id: SceneID.remote)
+        await shoot("30-alone", after: 6, model)
+        log("knock now")
+        await shoot("31-knocked", after: 45, model)
     }
 }

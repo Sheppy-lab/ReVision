@@ -143,12 +143,16 @@ final class TheaterScene {
             screen.scale = .one
             screen.components.set(CollisionComponent(shapes: Self.surroundings))
         case .curved:
+            guard let radius else { return }
             let data = ScreenGeometry.screen(width: width, height: height, radius: radius, cornerRadius: width * 0.012)
             guard let mesh = try? MeshResource.make(from: data) else { return }
             screen.components[ModelComponent.self]?.mesh = mesh
-            let bounds = mesh.bounds
-            let box = ShapeResource.generateBox(size: max(bounds.extents, SIMD3(repeating: 0.01))).offsetBy(translation: bounds.center)
-            screen.components.set(CollisionComponent(shapes: [box]))
+            // One box around the whole bend would reach out to the viewer, past the remote.
+            let strips = ScreenGeometry.strips(width: width, radius: radius).map { strip in
+                ShapeResource.generateBox(width: strip.width, height: height, depth: 0.01)
+                    .offsetBy(rotation: simd_quatf(angle: strip.turn, axis: [0, 1, 0]), translation: strip.middle)
+            }
+            screen.components.set(CollisionComponent(shapes: strips))
         }
 
         // The glow hangs a hand's width behind the picture, bent the same way.
@@ -161,9 +165,10 @@ final class TheaterScene {
             glow.components.set(ModelComponent(mesh: mesh, materials: [glowMaterial()]))
         }
 
-        caption.position = [0, -height * 0.4, 0.15]
-        // Text keeps the same apparent size however far away the screen is.
+        // Text keeps the same apparent size however far away the screen is. A long line needs more room in front of it
+        // then, or the sides of the bend would cover its ends.
         caption.scale = SIMD3(repeating: viewing.distance / 1.3)
+        caption.position = [0, -height * 0.4, 0.15 + viewing.distance * 0.035]
     }
 
     private func place() {

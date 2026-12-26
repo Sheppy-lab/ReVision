@@ -44,7 +44,9 @@ class Handler(BaseHTTPRequestHandler):
         if text:
             (folder / f"{name}.txt").write_bytes(text)
         picture = folder / f"{name}.png"
-        subprocess.run(["xcrun", "simctl", "io", "booted", "screenshot", str(picture)])
+        for _ in range(3):  # a busy simulator doesn't always manage
+            if subprocess.run(["xcrun", "simctl", "io", "booted", "screenshot", str(picture)]).returncode == 0:
+                break
         answer = tiny_copy(picture)
         self.send_response(200)
         self.send_header("Content-Length", str(len(answer)))

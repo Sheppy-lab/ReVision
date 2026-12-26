@@ -4,6 +4,12 @@ import SwiftUI
 
 /// The immersive space: the surroundings on their own, or with the big screen in them.
 struct TheaterSpace: View {
+    /// This stands in between because a view that's given nothing isn't made again when a viewing option changes.
+    /// Otherwise every step of a slider would build another theater, only to throw it away.
+    var body: some View { Theater() }
+}
+
+private struct Theater: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismissWindow) private var dismissWindow

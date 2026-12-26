@@ -122,6 +122,7 @@ final class TourTests: XCTestCase {
         XCUIDevice.shared.press(.home)
         XCTAssert(back(in: app).waitForExistence(timeout: Self.patience), "The video should be waiting in the window")
         XCTAssert(anything("Leave theater", in: app).waitForNonExistence(timeout: Self.patience), "The remote should be gone")
+        XCTAssert(playButton(in: app).wait(for: \.label, toEqual: "Play", timeout: 30), "The video should have paused")
         let window = picture("10-window", describing: app)
         XCTAssert(window?.showsSunsetInPlayer != false, "The window should be where the viewer is looking")
     }
@@ -154,11 +155,17 @@ final class TourTests: XCTestCase {
         app.buttons["UIA.LinearMediaKit.PlaybackControls.close"].firstMatch
     }
 
+    /// The system player's button for playing and pausing. It's labelled with what it would do.
+    @MainActor
+    private func playButton(in app: XCUIApplication) -> XCUIElement {
+        app.buttons["UIA.LinearMediaKit.PlaybackControls.toggle-playback"].firstMatch
+    }
+
     /// Pauses the video, which keeps the player's controls on screen. While it plays they fade away, though a test can't
     /// tell, and a tap on one of them only brings them back.
     @MainActor
     private func pause(in app: XCUIApplication) {
-        let button = app.buttons["UIA.LinearMediaKit.PlaybackControls.toggle-playback"].firstMatch
+        let button = playButton(in: app)
         for _ in 0..<8 where button.label != "Play" {
             button.tap()
             _ = button.wait(for: \.label, toEqual: "Play", timeout: 1)
@@ -203,12 +210,16 @@ final class TourTests: XCTestCase {
 
     // MARK: Looking around
 
-    /// Gives things a moment to settle, then asks the Mac for a picture. Returns nil if it isn't taking any.
+    @MainActor private static var isTakingPictures = false
+
+    /// Gives things a moment to settle, then asks the Mac for a picture. Returns nil if it isn't taking any. Once it has
+    /// taken one, it has to take them all, or the tests would pass without looking.
     @MainActor @discardableResult
     private func picture(_ name: String, after seconds: Double = 3, describing app: XCUIApplication? = nil) -> Sight? {
         Thread.sleep(forTimeInterval: seconds)
         var request = URLRequest(url: URL(string: "http://127.0.0.1:8734/")!.appending(path: name))
         request.httpMethod = "POST"
+        request.timeoutInterval = Self.patience
         request.httpBody = app.map { Data($0.debugDescription.utf8) }
         let answered = DispatchSemaphore(value: 0)
         nonisolated(unsafe) var answer: Data?
@@ -217,7 +228,10 @@ final class TourTests: XCTestCase {
             answered.signal()
         }.resume()
         answered.wait()
-        return answer.flatMap(Sight.init)
+        let sight = answer.flatMap(Sight.init)
+        if sight == nil, Self.isTakingPictures { XCTFail("The Mac took no picture of \(name)") }
+        if sight != nil { Self.isTakingPictures = true }
+        return sight
     }
 
     @MainActor
@@ -257,10 +271,13 @@ private struct Sight {
     /// Whether it's ahead in the system's player, which takes some light away while its controls are up.
     var showsSunsetInPlayer: Bool { showsSunset(horizon: 175) }
 
-    /// Looks for a deep blue sky over an orange horizon at least this bright.
+    /// Looks for a deep blue sky, and below it an orange horizon at least this bright.
     private func showsSunset(horizon: Double) -> Bool {
-        let ahead = colors(columns: 20..<44, rows: 2..<26)
-        return ahead.contains { $0.blue > 75 && $0.blue > $0.red * 1.25 } && ahead.contains { $0.red > horizon && $0.red > $0.blue * 1.5 }
+        let ahead = (2..<26).map { colors(columns: 20..<44, rows: $0..<$0 + 1) }
+        guard let sky = ahead.firstIndex(where: { $0.contains { $0.blue > 75 && $0.blue > $0.red * 1.25 } }),
+            let sun = ahead.firstIndex(where: { $0.contains { $0.red > horizon && $0.red > $0.blue * 1.5 } })
+        else { return false }
+        return sky < sun
     }
 
     /// Whether the demo's reef is all around: bright blue water, out to the edge.

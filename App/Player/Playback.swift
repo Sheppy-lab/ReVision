@@ -26,6 +26,7 @@ final class Playback {
     /// Counts how often playback has moved to another place, for whoever keeps their own clock.
     private(set) var jumps = 0
 
+    static let speeds: [Float] = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]
     var speed: Float = 1 {
         didSet {
             player.defaultRate = speed
@@ -114,7 +115,7 @@ final class Playback {
 
     func close() {
         saveProgress()
-        noticeCaptions()
+        noticeChoices()
         player.replaceCurrentItem(with: nil)
         pendingJumps = []
         isLoading = false
@@ -161,7 +162,7 @@ final class Playback {
     /// Corrects how the picture is unpacked, and remembers it for next time.
     func setLayout(_ layout: VideoLayout) {
         guard var item, item.layout != layout else { return }
-        noticeCaptions()
+        noticeChoices()
         library.update(item.id) { $0.layout = layout }
         item.layout = layout
         self.item = item
@@ -170,8 +171,9 @@ final class Playback {
         Task { await load(item, at: time) }
     }
 
-    /// The system's player has a captions button of its own, so this asks it how that was left.
-    func noticeCaptions() {
+    /// The system's player has a captions button and a speed menu of its own, so this asks it how those were left.
+    func noticeChoices() {
+        if player.defaultRate != speed { speed = player.defaultRate }
         guard let captions, let current = player.currentItem else { return }
         preferences.showsCaptions = current.currentMediaSelection.selectedMediaOption(in: captions.group) != nil
     }

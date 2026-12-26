@@ -73,6 +73,7 @@ final class AppModel {
     func enterTheater() {
         guard space != .theater else { return }
         theaterRequest = TheaterRequest(needsSpace: space == .closed, wasPlaying: playback.isPlaying)
+        recentering += 1  // a backdrop knows where the viewer was when it opened, and they may have moved since
         space = .theater  // takes the picture out of the window
     }
 
@@ -112,8 +113,8 @@ final class AppModel {
         case ("UISceneSessionRoleImmersiveSpaceApplication", true):
             if space == .closed { space = .backdrop }
         case ("UISceneSessionRoleImmersiveSpaceApplication", false):
-            // Nobody asked for the window, so the viewer pressed the Digital Crown and is off to somewhere else.
-            if space == .theater, !isLeaving { playback.player.pause() }
+            // Unless the ordinary window has taken over, the viewer pressed the Digital Crown and is off to somewhere else.
+            if space == .theater, !isLeaving || windows.isEmpty { playback.player.pause() }
             headphones.turnOff()
             (space, isLeaving) = (.closed, false)
         default:

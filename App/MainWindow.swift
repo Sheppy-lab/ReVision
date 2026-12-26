@@ -37,11 +37,11 @@ struct MainWindow: View {
     /// Swaps this window for the big screen and its remote.
     private func enterTheater(_ request: AppModel.TheaterRequest) async {
         if request.needsSpace, await openImmersiveSpace(id: SceneID.theater) != .opened {
-            model.space = .closed
-            return
+            model.space = .closed  // the video goes back to where it was
+        } else {
+            openWindow(id: SceneID.remote)
+            dismissWindow(id: SceneID.main)
         }
-        openWindow(id: SceneID.remote)
-        dismissWindow(id: SceneID.main)
         // Taking a video out of the system's player pauses it.
         if request.wasPlaying {
             try? await Task.sleep(for: .milliseconds(300))

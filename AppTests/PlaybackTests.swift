@@ -1,4 +1,5 @@
 import AVFoundation
+import AVKit
 import MediaPlayer
 import ReVisionCore
 import Testing
@@ -66,6 +67,20 @@ struct PlaybackTests {
         #expect(!playback.isPlaying, "a paused video should stay paused")
         playback.close()
         #expect(try #require(library.items.first).resumeTime > 40)
+    }
+
+    /// The system's player has a speed menu of its own, which goes through the player's `defaultRate`.
+    @Test func aSpeedChosenInTheWindowCountsInTheTheater() async throws {
+        _ = try await open(seconds: 60)
+        playback.player.defaultRate = 1.5
+        playback.noticeChoices()
+        #expect(playback.speed == 1.5)
+        playback.togglePlaying()
+        #expect(await eventually { !playback.isPlaying })
+        playback.togglePlaying()
+        #expect(await eventually { playback.player.rate == 1.5 })
+        #expect(AVPlaybackSpeed.systemDefaultSpeeds.allSatisfy { Playback.speeds.contains($0.rate) })
+        playback.close()
     }
 
     @Test func onlyOrdinaryVideosCanBeBent() async throws {

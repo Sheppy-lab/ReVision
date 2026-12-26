@@ -65,7 +65,7 @@ struct RemoteWindow: View {
         .padding(28)
         .frame(width: 640)
         .animation(.default, value: playback.skipped)
-        .onAppear { playback.noticeCaptions() }
+        .onAppear { playback.noticeChoices() }
         .task(id: isLeftBehind) {
             guard isLeftBehind else { return }
             if model.windows.count < 2 { openWindow(id: SceneID.main) }
@@ -121,7 +121,7 @@ private struct SpeedMenu: View {
     var body: some View {
         Menu("Speed", systemImage: "gauge.with.dots.needle.67percent") {
             Picker("Speed", selection: $playback.speed) {
-                ForEach([0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] as [Float], id: \.self) { speed in
+                ForEach(Playback.speeds, id: \.self) { speed in
                     Text("\(speed.formatted())×").tag(speed)
                 }
             }

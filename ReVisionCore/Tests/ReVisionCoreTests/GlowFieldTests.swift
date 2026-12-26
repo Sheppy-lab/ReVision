@@ -3,12 +3,18 @@ import Testing
 @testable import ReVisionCore
 
 struct GlowFieldTests {
-    /// A frame that's red on the left half and blue on the right.
-    private func render(_ field: inout GlowField, turns: Int = 0, elapsed: Double) -> [UInt8] {
+    private static let red: [UInt8] = [0, 0, 200, 255], green: [UInt8] = [0, 200, 0, 255], blue: [UInt8] = [200, 0, 0, 255]
+    private static let black: [UInt8] = [0, 0, 0, 255]
+
+    /// The glow of a frame with a colour in each quarter, clockwise from the top left. Without any, its left half is red
+    /// and its right half blue.
+    private func render(
+        _ field: inout GlowField, quarters: [[UInt8]] = [red, blue, blue, red], turns: Int = 0, elapsed: Double
+    ) -> [UInt8] {
         let (width, height) = (32, 18)
         var frame = [UInt8]()
-        for _ in 0..<height {
-            for x in 0..<width { frame += x < width / 2 ? [0, 0, 200, 255] : [200, 0, 0, 255] }
+        for y in 0..<height {
+            for x in 0..<width { frame += quarters[y < height / 2 ? (x < width / 2 ? 0 : 1) : (x < width / 2 ? 3 : 2)] }
             frame += [9, 9, 9, 9]  // padding at the end of each row, which must be ignored
         }
         return frame.withUnsafeBytes {
@@ -30,15 +36,17 @@ struct GlowFieldTests {
         #expect(right[2] > 60 && right[0] == 0, "right is blue: \(right)")
     }
 
+    /// Each quarter turn clockwise takes a quarter of the frame to where the next one was.
     @Test(arguments: [0, 1, 2, 3]) func followsVideosThatAreStoredTurned(turns: Int) {
         var field = GlowField()
-        let image = render(&field, turns: turns, elapsed: 10)
-        let (middle, center) = (GlowField.columns / 2, GlowField.rows / 2)
-        // Where the frame's red left side ends up: turning it clockwise takes it to the top, then the right, then the bottom.
-        let sides = [pixel(image, 8, center), pixel(image, middle, 6), pixel(image, GlowField.columns - 9, center), pixel(image, middle, GlowField.rows - 7)]
-        let (red, blue) = (sides[turns], sides[(turns + 2) % 4])
-        #expect(red[0] > 30 && red[2] == 0, "\(red)")
-        #expect(blue[2] > 30 && blue[0] == 0, "\(blue)")
+        let image = render(&field, quarters: [Self.red, Self.green, Self.blue, Self.black], turns: turns, elapsed: 10)
+        let (right, bottom) = (GlowField.columns - 13, GlowField.rows - 9)
+        let corners = [pixel(image, 12, 8), pixel(image, right, 8), pixel(image, right, bottom), pixel(image, 12, bottom)]
+        for (quarter, expected) in [[1, 0, 0], [0, 1, 0], [0, 0, 1], [0, 0, 0]].enumerated() {
+            let corner = corners[(quarter + turns) % 4]
+            #expect(corner[0..<3].map { $0 > 30 ? 1 : 0 } == expected, "\(corner)")
+            #expect(corner[3] > 30)
+        }
     }
 
     @Test func fadesOutTowardsItsEdges() {

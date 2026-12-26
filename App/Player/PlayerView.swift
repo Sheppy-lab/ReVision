@@ -75,6 +75,7 @@ private struct SystemPlayer: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> AVPlayerViewController {
         let controller = AVPlayerViewController()
         controller.player = model.playback.player
+        controller.speeds = Playback.speeds.map { AVPlaybackSpeed(rate: $0, localizedName: "\($0.formatted())×") }
         controller.delegate = context.coordinator
         let tab = UIHostingController(rootView: ViewingTab(model: model))
         tab.title = "Viewing"
