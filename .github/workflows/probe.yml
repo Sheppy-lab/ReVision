@@ -793,7 +793,7 @@ jobs:
           done
 
   environment:
-    name: In one of Apple's environments (${{ matrix.runner }})
+    name: The theater's style (${{ matrix.runner }})
     if: contains(inputs.parts, 'environment')
     env:
       DEVELOPER_DIR: ${{ matrix.runner == 'macos-15' && '/Applications/Xcode_26.3.app/Contents/Developer' || '/Applications/Xcode.app/Contents/Developer' }}
@@ -830,7 +830,7 @@ jobs:
           done
       - name: Walk through the app
         run: |
-          for test in test1PairAndSave test7Automatic test8Coexist; do
+          for test in test1PairAndSave test7Styles; do
             xcodebuild test-without-building -project ReVision.xcodeproj -scheme ReVision -destination "platform=visionOS Simulator,id=$DEVICE" \
               -derivedDataPath build -only-testing:ReVisionUITests/TourTests/$test | grep -E "error:|Test Case|ENVIRONMENT|^    t = .*(Tap|Press|Terminate)" || true
           done

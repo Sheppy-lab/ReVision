@@ -35,6 +35,7 @@ struct ReVisionApp: App {
                 .environment(model)
         }
         .immersionStyle(selection: .constant(model.stage.style.immersionStyle), in: .mixed, .full, .fromAllAround)
+        .immersiveEnvironmentBehavior(.coexist)  // the room may as well be Mount Hood
     }
 }
 

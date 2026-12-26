@@ -31,8 +31,7 @@ final class AppModel {
         stage = Stage(
             play: { [playback] in playback.player.play() }, pause: { [playback] in playback.pause() },
             suitableStyle: { [playback, preferences] space in
-                if space == .theater, playback.layout.shape != .screen { return .progressive }  // a 180° or 360° video
-                return preferences.viewing.surroundings == .room ? .mixed : .full
+                Stage.Style(surroundings: preferences.viewing.surroundings, shape: space == .theater ? playback.layout.shape : .screen)
             })
         followScenes()
     }

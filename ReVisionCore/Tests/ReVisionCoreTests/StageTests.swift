@@ -241,6 +241,15 @@ struct StageTests {
         #expect(headset.whatIsOpen.isEmpty && !headset.isPlaying, "\(headset)")
     }
 
+    /// The wrong one doesn't always show: a 180° video looks the same in the full style, only the Digital Crown does nothing.
+    @Test func everySightHasItsStyle() {
+        for surroundings in ViewingSettings.Surroundings.allCases {
+            #expect(Stage.Style(surroundings: surroundings, shape: .screen) == (surroundings == .room ? .mixed : .full))
+            #expect(Stage.Style(surroundings: surroundings, shape: .dome180) == .progressive)
+            #expect(Stage.Style(surroundings: surroundings, shape: .sphere360) == .progressive)
+        }
+    }
+
     /// visionOS opens the space in the style that it was told of last, and it isn't told at once.
     @Test(arguments: [Stage.Style.mixed, .full, .progressive], [Stage.Style.mixed, .full, .progressive])
     func theSpaceOpensInTheRightStyle(after before: Stage.Style, style: Stage.Style) async {

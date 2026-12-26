@@ -44,6 +44,15 @@ public final class Stage {
         case full
         /// As much as the viewer lets back in by turning the Digital Crown.
         case progressive
+
+        /// The one that goes with these surroundings, or with a video that takes their place.
+        public init(surroundings: ViewingSettings.Surroundings, shape: VideoLayout.Shape) {
+            if shape == .screen {
+                self = surroundings == .room ? .mixed : .full
+            } else {
+                self = .progressive
+            }
+        }
     }
 
     /// Someone asked for the big screen. The main window sees to it, because only views can open spaces.
