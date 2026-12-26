@@ -170,9 +170,10 @@ public final class Stage {
 
     private func holdStyle() {
         styleHolds += 1
+        let seconds = style == .progressive ? 5 : 2  // for longer, or visionOS loses the way back to the room
         start {
             await self.untilStyleIsKnown()
-            await self.sleep(.seconds(2))
+            await self.sleep(.seconds(seconds))
             self.styleHolds -= 1
             self.updateStyle()
         }

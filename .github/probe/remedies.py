@@ -2,6 +2,7 @@
 
 asis: as ReVision does. only: no other style is allowed at the moment. spaces: videos that are all around have a space of their own.
 full: those have the full style instead, and the video too. again: when the space turns out wrong, it's closed and opened once more.
+fresh: every visit has a space of its own, told apart by a value. destroy: visionOS is told to forget a space once it has closed.
 """
 from pathlib import Path
 
@@ -31,6 +32,13 @@ extension Stage.Style {
         .immersionStyle(selection: .constant(model.stage.tellStyle().immersionStyle), in: model.stage.tellStyle().immersionStyle)
         .immersiveEnvironmentBehavior(.coexist)
 
+        ImmersiveSpace(id: "fresh", for: UUID.self) { _ in
+            TheaterSpace()
+                .environment(model)
+        }
+        .immersionStyle(selection: .constant(model.stage.tellStyle().immersionStyle), in: .mixed, .full, .fromAllAround)
+        .immersiveEnvironmentBehavior(.coexist)
+
         ImmersiveSpace(id: "ordinary") {
             TheaterSpace()
                 .environment(model)
@@ -50,7 +58,14 @@ edit("App/Theater/TheaterSpace.swift", ("        .onImmersionChange(initial: tru
             Way.amount = now.amount
 """))
 edit("App/AppModel.swift", ("    private func changed(_ session: UISceneSession, isOpen: Bool) {\n", """    private func changed(_ session: UISceneSession, isOpen: Bool) {
-        if Way.isOpeningAgain, session.role.rawValue == "UISceneSessionRoleImmersiveSpaceApplication" { return }
+        let isSpace = session.role.rawValue == "UISceneSessionRoleImmersiveSpaceApplication"
+        if isSpace { Logger().notice("SCENE WAY the space \\(session.persistentIdentifier, privacy: .public) \\(isOpen ? "opens" : "closes", privacy: .public)") }
+        if Way.isOpeningAgain, isSpace { return }
+        if Way.now == "destroy", isSpace, !isOpen {
+            UIApplication.shared.requestSceneSessionDestruction(session, options: nil) { @Sendable error in
+                Logger().notice("SCENE WAY can't forget it: \\(String(describing: error), privacy: .public)")
+            }
+        }
 """))
 edit("App/SceneActions.swift", ('SCENE asks for the space")', 'SCENE asks for the space, way \\(Way.now, privacy: .public)")'), ("""        let result = await openImmersiveSpace(id: TheaterSpace.id)
 """, """        let wanted = Stage.last
@@ -59,7 +74,7 @@ edit("App/SceneActions.swift", ('SCENE asks for the space")', 'SCENE asks for th
         case "spaces": wanted == .progressive ? "around" : "ordinary"
         default: TheaterSpace.id
         }
-        let result = await openImmersiveSpace(id: id)
+        let result = Way.now == "fresh" ? await openImmersiveSpace(id: "fresh", value: UUID()) : await openImmersiveSpace(id: id)
         if Way.now == "again", result == .opened {
             for attempt in 1...3 {
                 try? await Task.sleep(for: .seconds(2.5))

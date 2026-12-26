@@ -1014,7 +1014,7 @@ jobs:
       matrix:
         runner: ${{ fromJSON(inputs.runners) }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v5
       - run: brew install ffmpeg
@@ -1048,14 +1048,14 @@ jobs:
               -derivedDataPath build -only-testing:ReVisionUITests/TourTests/$2 | grep -E "error:|Test Case|^    t = .*(Tap|Press|Terminate)" || true
           }
           walk "" test1PairAndSave
-          for way in asis again only spaces full; do
+          for way in asis fresh destroy again spaces only full; do
             echo "=== $way"; date -u +%T
             walk $way test7Remedies
           done
       - name: What the app noticed
         if: always()
         run: |
-          xcrun simctl spawn "$DEVICE" log show --last 60m --style compact --predicate 'process == "ReVision" AND eventMessage BEGINSWITH "SCENE"' | cut -c1-200
+          xcrun simctl spawn "$DEVICE" log show --last 110m --style compact --predicate 'process == "ReVision" AND eventMessage BEGINSWITH "SCENE"' | cut -c1-200
       - name: Print small copies of the screenshots
         if: always()
         run: |

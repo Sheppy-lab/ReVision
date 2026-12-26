@@ -393,6 +393,23 @@ struct StageTests {
         #expect(headset.mishaps.isEmpty, "\(headset)")
     }
 
+    /// Someone tries whether a video is meant to be all around, and it isn't.
+    @Test(arguments: [Stage.Style.mixed, .full], [0.02, 1])
+    func anotherFormatCanBeTakenBack(from style: Stage.Style, toldAfter styleTold: Double) async {
+        for moment in stride(from: 0.1, through: 7, by: 0.3) {
+            let headset = PretendHeadset(pace: .init(styleTold: styleTold))
+            await headset.start()
+            headset.look(style)
+            headset.watchInTheater()
+            await headset.pass(seconds: 10)
+            headset.look(.progressive)
+            await headset.pass(seconds: moment)
+            headset.look(style)
+            await headset.pass(seconds: 8)
+            #expect(headset.style == style && headset.problems.isEmpty && headset.mishaps.isEmpty, "\(moment) s: \(headset)")
+        }
+    }
+
     /// Whatever people do, and however fast: there's always a way on, and the app never asks for two of anything.
     @Test func fiveHundredEveningsEndWell() async {
         for seed in 0..<500 as Range<UInt64> {
@@ -730,7 +747,7 @@ private final class PretendHeadset: StageActions, @MainActor CustomStringConvert
         knownStyle = new
         guard space != .closed else { return }
         if space == .coming { mishaps.append("changed the style of a space that's opening at \(clock.now)") }
-        let isTooSoon = clock.now < lastChangeOfStyle + .seconds(1.5)
+        let isTooSoon = clock.now < lastChangeOfStyle + .seconds(style == .progressive ? 4 : 1.5)
         if isTooSoon { mishaps.append("changed the style twice at \(clock.now)") }
         if space == .open { (style, lastChangeOfStyle) = (isTooSoon ? nil : new, clock.now) }
     }

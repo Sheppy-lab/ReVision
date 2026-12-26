@@ -4,7 +4,20 @@ extension TourTests {
     @MainActor func test7Remedies() {
         let way = ProcessInfo.processInfo.environment["WAY"] ?? ""
         let app = launch()
-        let visits = [("Swimming", false), ("Sunset", false), ("Swimming", true), ("Sunset", false), ("Sunset", false)]
+        if way == "asis" {
+            // Is it the same after surroundings that hide the room?
+            XCTAssert(anything("Surroundings", in: app).waitForExistence(timeout: 300))
+            for (index, choice) in ["Stars", "Dimmed room", "Stars", "Dimmed room"].enumerated() {
+                choose(choice, in: app)
+                picture("\(way)-library-\(index)-\(choice)", after: 7)
+                if choice == "Stars" { XCUIDevice.shared.press(.home) } else { choose("Off", in: app) }
+                Thread.sleep(forTimeInterval: 5)
+                // The Digital Crown can also take the app to the background.
+                if !anything("Surroundings", in: app).exists { app.activate() }
+            }
+        }
+        var visits = [("Swimming", true), ("Sunset", false), ("Alone", true), ("Sunset", true), ("Sunset", false)]
+        if way == "asis" { visits = [("Swimming", false), ("Sunset", false)] + visits }
         for (index, (title, endsWithCrown)) in visits.enumerated() {
             _ = enterTheater(with: title, in: app)
             picture("\(way)-\(index)-\(title)-\(endsWithCrown ? "crown" : "leave")", after: 7)
