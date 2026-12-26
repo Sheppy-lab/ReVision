@@ -387,11 +387,18 @@ jobs:
         run: xcrun simctl bootstatus "$DEVICE" -b | tail -1
       - name: Measure
         run: |
-          xcrun simctl install "$DEVICE" "$(find "$PWD/build/Build/Products" -maxdepth 2 -name ReVision.app | head -1)"
-          for way in constant binding; do
-            echo "=== $way"; uptime
-            perl -e 'alarm 1300; exec @ARGV' xcrun simctl launch --console-pty "$DEVICE" com.sheppylab.ReVision style $way 2>&1 | grep -E "STYLE|atal|rror" | cut -c1-900 || true
-            xcrun simctl terminate "$DEVICE" com.sheppylab.ReVision 2>/dev/null || true
+          limited() { perl -e 'alarm shift; exec @ARGV' "$@"; }
+          limited 120 xcrun simctl install "$DEVICE" "$(find "$PWD/build/Build/Products" -maxdepth 2 -name ReVision.app | head -1)"
+          next=0
+          for round in $(seq 1 15); do
+            echo "=== round $round from case $next"; date +%T; uptime
+            limited 900 xcrun simctl launch --console-pty "$DEVICE" com.sheppylab.ReVision style $next > part.log 2>&1 < /dev/null || true
+            grep -aE "STYLE|atal|rror" part.log | cut -c1-900
+            grep -aq "all done" part.log && break
+            last=$(grep -aoE "CASE [0-9]+" part.log | tail -1 | grep -oE "[0-9]+" || true)
+            next=$(( ${last:-$next} + 1 ))
+            limited 60 xcrun simctl shutdown "$DEVICE" || killall -9 Simulator com.apple.CoreSimulator.CoreSimulatorService || true
+            limited 300 xcrun simctl bootstatus "$DEVICE" -b | tail -1
           done
       - name: Print some of the pictures
         if: always()

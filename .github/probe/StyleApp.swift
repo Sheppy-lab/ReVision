@@ -77,73 +77,81 @@ struct Control: View {
     @Environment(\.dismissImmersiveSpace) private var closeSpace
     private let probe = Probe.shared
 
-    var body: some View {
-        Text("Which style?")
-            .onChange(of: probe.choices) { Task { await ask() } }
-            .task { await run() }
-    }
+    var body: some View { Text("Which style?").task { await run() } }
 
     private func pause(_ milliseconds: Int) async { try? await Task.sleep(for: .milliseconds(milliseconds)) }
 
-    private func ask() async {
-        Probe.log("    asks for the space")
-        let result = await openSpace(id: "space")
-        let isOpen = if case .opened = result { true } else { false }
-        Probe.log("    open: \(isOpen)")
-        probe.opened = isOpen
-    }
+    /// after N: the style changes N ms after the space has opened. twice N: it changes back N ms later. closing N: the space
+    /// closes N ms after a change. again N: it opens again in another style, N ms after it has closed.
+    private static let cases: [(way: String, before: Look, after: Look, delay: Int)] = {
+        var all: [(way: String, before: Look, after: Look, delay: Int)] = []
+        for delay in [1000, 300, 100, 0] { all.append(("after", .mixed, .full, delay)) }
+        for delay in [1000, 100, 0] { all += [("after", .full, .mixed, delay), ("after", .mixed, .progressive, delay)] }
+        for delay in [2000, 1200, 800, 500, 300, 100] { all += [("twice", .mixed, .full, delay), ("twice", .full, .mixed, delay)] }
+        for delay in [1200, 500, 100] { all += [("twice", .mixed, .progressive, delay), ("twice", .progressive, .mixed, delay)] }
+        for delay in [1000, 300, 100, 0] { all += [("closing", .mixed, .full, delay), ("closing", .full, .mixed, delay)] }
+        for delay in [500, 0] { all += [("again", .mixed, .full, delay), ("again", .full, .mixed, delay)] }
+        return all
+    }()
 
     private func run() async {
-        let ways =
-            probe.usesBinding
-            ? ["same", "onchange", "during 100", "after 0"]
-            : ["same", "onchange", "wait 20", "wait 100", "wait 400", "during 100", "during 400", "after 0", "after 300"]
-        let changes: [(Look, Look)] = [(.mixed, .full), (.full, .mixed), (.mixed, .progressive), (.progressive, .mixed)]
-        await pause(3000)
-        for way in ways {
-            for (before, after) in changes { await visit(way, before, after) }
+        let first = Int(ProcessInfo.processInfo.arguments.last ?? "") ?? 0
+        Watchdog.start()
+        await pause(2000)
+        for (number, one) in Self.cases.enumerated().dropFirst(first) {
+            Probe.log("CASE \(number) \(one.way) \(one.delay): \(one.before) to \(one.after)")
+            Watchdog.stillHere()
+            await visit(one.way, one.before, one.after, one.delay, name: "\(number)-\(one.way)-\(one.delay)-\(one.before)-\(one.after)")
         }
-        Probe.log("done")
+        Probe.log("all done")
+        Watchdog.leave()
     }
 
-    private func visit(_ way: String, _ before: Look, _ after: Look) async {
-        Probe.log("--- \(way): \(before) to \(after)")
-        probe.look = before
-        await pause(1500)
-        (probe.opened, probe.amount) = (nil, "?")
-        let parts = way.split(separator: " ")
-        let delay = parts.count > 1 ? Int(parts[1]) ?? 0 : 0
-        Probe.log("    now")
-        switch parts[0] {
-        case "onchange":
-            probe.look = after
-            probe.choices += 1
-        case "during":
-            Task { await ask() }
-            await pause(delay)
-            probe.look = after
-        case "after":
-            await ask()
-            if delay > 0 { await pause(delay) }
-            probe.look = after
-        default:  // same, wait
-            probe.look = after
-            if delay > 0 { await pause(delay) }
-            await ask()
-        }
-        while probe.opened == nil { await pause(50) }
-        await pause(2000)
-        let name = "\(way) \(before.rawValue) \(after.rawValue)"
-        let first = await sight(name + " 1")
-        // Does it help to change it once more?
-        probe.look = before
+    private func open(as look: Look) async {
+        probe.look = look
         await pause(100)
-        probe.look = after
-        await pause(2000)
-        let second = await sight(name + " 2")
-        Probe.log("RESULT \(way): \(before) to \(after): \(first); once more: \(second)")
+        let result = await openSpace(id: "space")
+        if case .opened = result { Probe.log("    open") } else { Probe.log("    didn't open: \(result)") }
+    }
+
+    private func close() async -> String {
+        let began = Date.now
         await closeSpace()
-        await pause(1000)
+        return String(format: "closed in %.2f s", Date.now.timeIntervalSince(began))
+    }
+
+    private func visit(_ way: String, _ before: Look, _ after: Look, _ delay: Int, name: String) async {
+        var result = ""
+        await open(as: before)
+        if way != "after" { await pause(3000) }
+        switch way {
+        case "after":
+            if delay > 0 { await pause(delay) }
+            probe.look = after
+        case "twice":
+            probe.look = after
+            await pause(delay)
+            probe.look = before
+        case "closing":
+            probe.look = after
+            if delay > 0 { await pause(delay) }
+            result = await close() + ", then "
+            await pause(1000)
+            await open(as: before)
+        default:
+            result = await close() + ", then "
+            if delay > 0 { await pause(delay) }
+            await open(as: after)
+        }
+        await pause(3000)
+        let wanted = way == "after" || way == "again" ? after : before
+        let seen = await sight(name)
+        Watchdog.stillHere()
+        result += "should be \(wanted): \(seen)"
+        Probe.log("    " + result)
+        result += "; " + (await close())
+        Probe.log("RESULT \(way) \(delay): \(before) to \(after): \(result)")
+        await pause(1500)
     }
 
     /// What the Mac sees, as three rows of eight fields from 0 for black to 9 for white, and what visionOS says about the scene.
@@ -182,5 +190,28 @@ struct Control: View {
             found += lines.filter { $0.localizedCaseInsensitiveContains("immers") }.map { $0.trimmingCharacters(in: .whitespaces) }
         }
         return found.isEmpty ? "" : ", scene [\(found.joined(separator: " | ").prefix(300))]"
+    }
+}
+
+/// Ends the app when nothing has happened for a while.
+nonisolated enum Watchdog {
+    nonisolated(unsafe) private static var last = Date.now
+
+    static func stillHere() { last = Date.now }
+
+    static func start() {
+        Thread.detachNewThread {
+            while true {
+                Thread.sleep(forTimeInterval: 1)
+                guard Date.now.timeIntervalSince(last) > 40 else { continue }
+                print("STYLE HUNG")
+                leave()
+            }
+        }
+    }
+
+    static func leave() -> Never {
+        fflush(nil)
+        _exit(0)
     }
 }
