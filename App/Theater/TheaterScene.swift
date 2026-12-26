@@ -29,6 +29,7 @@ final class TheaterScene {
     private var screen = Entity()
     private var surface: Surface?
     private let glow = ModelEntity()
+    /// Captions for the curved screen. The system's draws its own.
     private let caption = Entity()
     private var sky: Entity?
 
@@ -74,10 +75,14 @@ final class TheaterScene {
         if wanted != surface {
             removeScreen()
             surface = wanted
-            screen = wanted == .curved ? curvedScreen(for: playback.player) : systemScreen(for: playback.player, layout: new.layout)
+            if wanted == .curved {
+                screen = curvedScreen(for: playback.player)
+                caption.components.set(ViewAttachmentComponent(rootView: CaptionView(playback: playback)))
+            } else {
+                screen = systemScreen(for: playback.player, layout: new.layout)
+            }
             screen.components.set(InputTargetComponent())
             mount.addChild(screen)
-            caption.components.set(ViewAttachmentComponent(rootView: CaptionView(playback: playback)))
         }
         layOut()
         place()
@@ -86,6 +91,7 @@ final class TheaterScene {
     private func removeScreen() {
         screen.removeFromParent()
         screen = Entity()
+        caption.components.remove(ViewAttachmentComponent.self)
         surface = nil
     }
 
@@ -150,7 +156,6 @@ final class TheaterScene {
             glow.components.set(ModelComponent(mesh: mesh, materials: [glowMaterial()]))
         }
 
-        caption.isEnabled = surface == .curved
         caption.position = [0, -height * 0.4, 0.15]
         // Text keeps the same apparent size however far away the screen is.
         caption.scale = SIMD3(repeating: viewing.distance / 1.3)
@@ -218,10 +223,14 @@ final class TheaterScene {
         CVPixelBufferLockBaseAddress(frame, .readOnly)
         defer { CVPixelBufferUnlockBaseAddress(frame, .readOnly) }
         guard let start = CVPixelBufferGetBaseAddress(frame) else { return }
-        let (rowLength, height) = (CVPixelBufferGetBytesPerRow(frame), CVPixelBufferGetHeight(frame))
+        // A 3D video's frame holds a picture for each eye, and one of them is enough.
+        let eyes = arrangement?.layout.eyes
+        let width = CVPixelBufferGetWidth(frame) / (eyes == .sideBySide ? 2 : 1)
+        let height = CVPixelBufferGetHeight(frame) / (eyes == .topBottom ? 2 : 1)
+        let rowLength = CVPixelBufferGetBytesPerRow(frame)
         let pixels = glowField.update(
-            frame: UnsafeRawBufferPointer(start: start, count: rowLength * height), width: CVPixelBufferGetWidth(frame),
-            height: height, bytesPerRow: rowLength, elapsed: elapsed)
+            frame: UnsafeRawBufferPointer(start: start, count: rowLength * height), width: width, height: height,
+            bytesPerRow: rowLength, elapsed: elapsed)
 
         guard let provider = CGDataProvider(data: Data(pixels) as CFData),
             let image = CGImage(

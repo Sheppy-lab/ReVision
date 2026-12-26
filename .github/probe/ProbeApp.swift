@@ -152,7 +152,7 @@ final class Bare {
         return entity
     }
 
-    private func smallOutput(_ attributes: [String: Any]? = [
+    private func smallOutput(_ attributes: [String: any Sendable]? = [
         kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey as String: 32, kCVPixelBufferHeightKey as String: 18,
     ]) -> AVPlayerItemVideoOutput { AVPlayerItemVideoOutput(pixelBufferAttributes: attributes) }
 
@@ -175,7 +175,43 @@ final class Bare {
         }
     }
 
+    /// What colours the glow gets to see of an HDR video, with and without asking for ordinary ones.
+    private func hdrColors() async {
+        let size: [String: any Sendable] = [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey as String: 32,
+            kCVPixelBufferHeightKey as String: 18,
+        ]
+        var ordinary = size
+        ordinary[AVVideoColorPropertiesKey] = [
+            AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2, AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
+            AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2,
+        ]
+        let outputs: [(String, AVPlayerItemVideoOutput)] = [
+            ("as attributes", AVPlayerItemVideoOutput(pixelBufferAttributes: size)), ("as settings", AVPlayerItemVideoOutput(outputSettings: size)),
+            ("in ordinary colours", AVPlayerItemVideoOutput(outputSettings: ordinary)),
+        ]
+        for (name, output) in outputs {
+            let player = AVPlayer(url: file("hdr"))
+            player.isMuted = true
+            player.currentItem?.add(output)
+            player.play()
+            var colors = "nothing"
+            for _ in 0..<50 where colors == "nothing" {
+                try? await Task.sleep(for: .milliseconds(100))
+                let time = output.itemTime(forHostTime: CACurrentMediaTime())
+                guard let frame = output.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: nil) else { continue }
+                CVPixelBufferLockBaseAddress(frame, .readOnly)
+                let (bytes, row) = (CVPixelBufferGetBaseAddress(frame)!.assumingMemoryBound(to: UInt8.self), CVPixelBufferGetBytesPerRow(frame))
+                colors = [4, 13].map { y in "\(bytes[y * row + 66]) \(bytes[y * row + 65]) \(bytes[y * row + 64])" }.joined(separator: " / ")
+                CVPixelBufferUnlockBaseAddress(frame, .readOnly)
+            }
+            print("PROBE hdr \(name): \(colors), meant to be 255 138 84 / 38 28 92 (\(String(describing: player.currentItem?.error)))")
+            player.pause()
+        }
+    }
+
     func run() async {
+        await hdrColors()
         root.position = [0, 1.4, -3]
         show(screen(sunset))
         await shoot("01-bare", root, after: 6)
@@ -249,7 +285,7 @@ final class Bare {
             await shoot("34-180-full-mono", root)
             show(screen(play(desert)) { $0.desiredImmersiveViewingMode = .full })
             await shoot("35-360-full", root)
-            show(screen(play(AVURLAsset(url: try await Self.labelledFile(from: desert, copying: file("desertde360"))))) { $0.desiredImmersiveViewingMode = .full })
+            show(screen(play(AVURLAsset(url: try await Self.labelledFile(copying: file("desertde360"))))) { $0.desiredImmersiveViewingMode = .full })
             await shoot("37-360-file", root)
 
             let ball = ModelEntity(mesh: .generateSphere(radius: 20), materials: [VideoMaterial(avPlayer: play(AVURLAsset(url: file("desertde360"))))])
@@ -263,8 +299,8 @@ final class Bare {
 
     /// The same video, with its labels in the file itself.
     @concurrent
-    private nonisolated static func labelledFile(from asset: AVAsset, copying original: URL) async throws -> URL {
-        let track = try await asset.loadTracks(withMediaType: .video)[0]
+    private nonisolated static func labelledFile(copying original: URL) async throws -> URL {
+        let track = try await PlayableAsset.make(from: original, layout: VideoLayout(shape: .sphere360)).loadTracks(withMediaType: .video)[0]
         let format = try await track.load(.formatDescriptions)[0]
         let target = URL.temporaryDirectory.appending(path: "\(UUID()).mov")
         let reader = try AVAssetReader(asset: AVURLAsset(url: original))

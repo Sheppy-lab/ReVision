@@ -5,6 +5,8 @@ on:
     inputs:
       runners:
         default: '["macos-26", "xcode-27"]'
+      parts:
+        default: 'probe old-way'
 
 permissions:
   contents: read
@@ -15,6 +17,7 @@ concurrency:
 jobs:
   probe:
     name: Probe (${{ matrix.runner }})
+    if: contains(inputs.parts, 'probe')
     strategy:
       fail-fast: false
       matrix:
@@ -51,6 +54,7 @@ jobs:
           xcrun simctl install "$DEVICE" "$(find "$PWD/build/Build/Products" -maxdepth 2 -name ReVision.app | head -1)"
           files=$(xcrun simctl get_app_container "$DEVICE" com.sheppylab.ReVision data)/Documents
           until [ -f demo/catalog.json ]; do sleep 1; done
+          python3 .github/probe/hdr.py demo/hdr.mp4
           mkdir -p "$files"; cp demo/*.mp4 "$files"
           perl -e 'alarm 900; exec @ARGV' xcrun simctl launch --console-pty "$DEVICE" com.sheppylab.ReVision | cut -c1-600 || true
       - name: What the simulator complained about
@@ -72,25 +76,13 @@ jobs:
 
   old-way:
     name: Does the test notice (macos-26)
-    if: contains(inputs.runners, 'macos-26')
+    if: contains(inputs.parts, 'old-way')
     runs-on: macos-26
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
       - name: Put the mistake back in
-        run: |
-          python3 - <<'END'
-          path = "App/Theater/FrameReader.swift"
-          text = open(path).read()
-          line = "        keepUp(with: original)\n\n"
-          assert text.count(line) == 1
-          mistake = """        if !item.outputs.contains(where: { $0 is AVPlayerItemVideoOutput }) {
-                      item.add(AVPlayerItemVideoOutput(pixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]))
-                  }
-          """
-          open(path, "w").write(text.replace(line, line + mistake))
-          END
-          git diff
+        run: cp .github/probe/OldFrameReader.swift App/Theater/FrameReader.swift
       - name: Test the theater
         run: |
           device=$(xcrun simctl list devices available | grep -E '^ +Apple Vision Pro' | tail -1 | grep -oE '[0-9A-F]{8}-[0-9A-F-]{27}' || true)

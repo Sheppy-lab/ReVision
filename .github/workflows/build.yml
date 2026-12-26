@@ -82,6 +82,12 @@ jobs:
             base64 -b 4000 -i small.jpg
             echo "END PICTURE"
           done
+          for name in 4-library 6-2-theater 8-2-Stars 8-3-Dusk; do
+            sips --resampleHeightWidthMax 1600 -s format jpeg -s formatOptions 70 "screenshots/$name.png" --out large.jpg > /dev/null || continue
+            echo "PICTURE large-$name"
+            base64 -b 4000 -i large.jpg
+            echo "END PICTURE"
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:

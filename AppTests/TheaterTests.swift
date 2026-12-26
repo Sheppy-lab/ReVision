@@ -19,9 +19,10 @@ struct TheaterTests {
     }
 
     /// Plays a minute of red over blue, which swap places after half of it.
-    private func play() async throws {
-        let movie = try await TestMovie.make(width: 320, height: 180, seconds: 60, swapsAfter: 30)
-        let item = SavedVideo(title: "Test", duration: 60, width: 320, height: 180)
+    private func play(_ layout: VideoLayout = VideoLayout()) async throws {
+        let movie = try await TestMovie.make(width: 320, height: 180, seconds: 60, sideBySide: layout.eyes == .sideBySide, swapsAfter: 30)
+        var item = SavedVideo(title: "Test", duration: 60, width: 320, height: 180)
+        item.layout = layout
         try library.add(item, movingMediaFrom: movie, thumbnail: nil)
         playback.open(item, at: 0)
         #expect(await eventually { playback.isPlaying && playback.time > 0 })
@@ -101,11 +102,7 @@ struct TheaterTests {
         let frames = FrameReader()
         var isRedOnTop: Bool?
         func look() {
-            guard let frame = frames.nextFrame(of: playback.player) else { return }
-            CVPixelBufferLockBaseAddress(frame, .readOnly)
-            let pixel = CVPixelBufferGetBaseAddress(frame)!.assumingMemoryBound(to: UInt8.self)
-            isRedOnTop = pixel[2] > pixel[0]  // blue, green, red
-            CVPixelBufferUnlockBaseAddress(frame, .readOnly)
+            if let frame = frames.nextFrame(of: playback.player) { isRedOnTop = isRed(frame, x: 16, y: 0) }
         }
         #expect(await eventually { look(); return isRedOnTop == true })
         playback.seek(to: 40)
@@ -115,6 +112,25 @@ struct TheaterTests {
         #expect(await eventually { look(); return isRedOnTop == true }, "it should follow a paused video too")
         playback.close()
         #expect(frames.nextFrame(of: playback.player) == nil)
+    }
+
+    /// The glow counts on this when it uses only the left half.
+    @Test func aFrameOf3DHoldsAPictureForEachEye() async throws {
+        try await play(VideoLayout(eyes: .sideBySide))
+        let frames = FrameReader()
+        var frame: CVPixelBuffer?
+        #expect(await eventually { frame = frames.nextFrame(of: playback.player); return frame != nil })
+        let both = try #require(frame)
+        #expect(isRed(both, x: 2, y: 9) && isRed(both, x: 13, y: 9))
+        #expect(!isRed(both, x: 18, y: 9) && !isRed(both, x: 29, y: 9))
+        playback.close()
+    }
+
+    private func isRed(_ frame: CVPixelBuffer, x: Int, y: Int) -> Bool {
+        CVPixelBufferLockBaseAddress(frame, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(frame, .readOnly) }
+        let pixel = CVPixelBufferGetBaseAddress(frame)! + y * CVPixelBufferGetBytesPerRow(frame) + x * 4
+        return pixel.load(fromByteOffset: 2, as: UInt8.self) > pixel.load(as: UInt8.self)  // blue, green, red
     }
 
     @Test func theBackdropHasNoScreen() {
