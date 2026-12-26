@@ -23,7 +23,12 @@ extension TourTests {
         anything("Captions", in: app).tap()
         picture("menu-5-theater-on", after: 4)
         leaveTheater(in: app, picture: "menu-6-window-on")
-        choose([], step: "7", in: app)
+        // What's turned off here stays off for the next video, whatever new players do to the setting.
+        choose(["Off"], step: "7", in: app)
+        open(back(in: app), toShow: card("Sunset", in: app))
+        card("Sunset", in: app).tap()
+        XCTAssert(back(in: app).waitForExistence(timeout: 120))
+        picture("menu-8-next-video", after: 8)
     }
 
     /// Opens the menu, tells what's selected in it, and picks one of these.

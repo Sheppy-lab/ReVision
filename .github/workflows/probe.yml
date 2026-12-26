@@ -1007,7 +1007,7 @@ jobs:
           done
 
   told:
-    name: Captions once the system is told (${{ matrix.runner }})
+    name: Captions by the headset's setting (${{ matrix.runner }})
     if: contains(inputs.parts, 'told')
     env:
       DEVELOPER_DIR: ${{ matrix.runner == 'macos-15' && '/Applications/Xcode_26.3.app/Contents/Developer' || '/Applications/Xcode.app/Contents/Developer' }}
@@ -1059,20 +1059,14 @@ jobs:
             [ -z "$pid" ] || sample "$pid" 3 -mayDie 2> /dev/null | head -150 | cut -c1-200
             echo "=== END STUCK"
           }
-          walk all Sunset auto-after-tell
-          walk alltagged "Seven hours" auto-after-tell
-          walk after Sunset after
-          walk restrict Sunset restrict
-          [ ${{ matrix.runner }} != macos-26 ] || walk tagged "Seven hours" ""
+          walk plain Sunset ""
+          walk tagged "Seven hours" ""
+          [ ${{ matrix.runner }} != macos-26 ] || walk restrict Sunset restrict
           xcrun simctl terminate "$DEVICE" com.sheppylab.ReVision || true
       - name: Use the system player's menu
         run: |
-          for variant in auto-after-tell after; do
-            echo "=== $variant"; date -u +%T
-            TEST_RUNNER_VARIANT=$variant xcodebuild test-without-building -project ReVision.xcodeproj -scheme ReVision -destination "platform=visionOS Simulator,id=$DEVICE" \
-              -derivedDataPath build -only-testing:ReVisionUITests/TourTests/test7CaptionsMenu | grep -E "error:|Test Case|MENU" || true
-            for picture in screenshots/menu-*.png; do mv "$picture" "screenshots/$variant-$(basename "$picture")"; done
-          done
+          xcodebuild test-without-building -project ReVision.xcodeproj -scheme ReVision -destination "platform=visionOS Simulator,id=$DEVICE" \
+            -derivedDataPath build -only-testing:ReVisionUITests/TourTests/test7CaptionsMenu | grep -E "error:|Test Case|MENU" || true
       - name: Why the system toggles them
         if: matrix.runner == 'macos-26'
         run: |

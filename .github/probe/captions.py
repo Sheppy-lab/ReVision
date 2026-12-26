@@ -11,7 +11,7 @@ def edit(path, *swaps):
     file.write_text(text)
 
 
-edit("App/AppModel.swift", ("import SwiftUI\n", "import SwiftUI\nimport os\n"), ("""        followScenes()
+edit("App/AppModel.swift", ("import SwiftUI\n", "import MediaAccessibility\nimport SwiftUI\nimport os\n"), ("""        followScenes()
     }
 """, """        followScenes()
         Task { await watchCaptions() }
@@ -50,7 +50,7 @@ edit("App/AppModel.swift", ("import SwiftUI\n", "import SwiftUI\nimport os\n"), 
             await until { stage.space == .closed && !stage.hasRemote }
             await wait(10)
         }
-        preferences.showsCaptions = false
+        MACaptionAppearanceSetDisplayType(.user, .automatic)
         let title = ProcessInfo.processInfo.environment["TITLE"] ?? "Sunset"
         await until { library.items.contains { $0.title.hasPrefix(title) } }
         await wait(5)
@@ -84,17 +84,24 @@ edit("App/AppModel.swift", ("import SwiftUI\n", "import SwiftUI\nimport os\n"), 
         await window()
         playback.close()
         await wait(3)
-        preferences.showsCaptions = true
+        playback.showsCaptions = true
         play(item, fromStart: true)
         await until { playback.isPlaying }
         await wait(12)
         await picture("8-window-saved-on")
         playback.close()
         await wait(3)
+        playback.showsCaptions = false
+        play(item, fromStart: true)
+        await until { playback.isPlaying }
+        await wait(12)
+        await picture("9-window-saved-off")
+        playback.close()
+        await wait(3)
         await picture("done")
     }
 """))
-edit("App/Player/Playback.swift", ("import AVFoundation\n", "import AVFoundation\nimport MediaAccessibility\nimport os\n"), ("""    var hasCaptions: Bool { captions != nil }
+edit("App/Player/Playback.swift", ("import AVFoundation\n", "import AVFoundation\nimport os\n"), ("""    var hasCaptions: Bool { captions != nil }
 """, """    var hasCaptions: Bool { captions != nil }
 
     var captionState: String {
@@ -103,19 +110,13 @@ edit("App/Player/Playback.swift", ("import AVFoundation\n", "import AVFoundation
         let media = item.currentMediaSelection
         let selected = media.selectedMediaOption(in: captions.group)
         let what = selected.map { "\\($0.displayName)\\($0 == captions.option ? "" : " (not ours)")\\($0.hasMediaCharacteristic(.containsOnlyForcedSubtitles) ? " (forced only)" : "")" } ?? "nothing"
-        return "selected \\(what), automatic \\(media.mediaSelectionCriteriaCanBeAppliedAutomatically(to: captions.group)), heard \\(caption ?? "nothing"), preference \\(preferences.showsCaptions), system \\(MACaptionAppearanceGetDisplayType(.user).rawValue), volume \\(AVAudioSession.sharedInstance().outputVolume)\\(player.isMuted ? " muted" : ""), playing \\(isPlaying)"
+        return "selected \\(what), automatic \\(media.mediaSelectionCriteriaCanBeAppliedAutomatically(to: captions.group)), heard \\(caption ?? "nothing"), switch \\(showsCaptions), system \\(MACaptionAppearanceGetDisplayType(.user).rawValue), volume \\(AVAudioSession.sharedInstance().outputVolume)\\(player.isMuted ? " muted" : ""), playing \\(isPlaying)"
     }
 
     static let variant = ProcessInfo.processInfo.environment["VARIANT"] ?? ""
 
     private func selectionChanged() {
         Logger().notice("CAPTIONS changed: \\(self.captionState, privacy: .public)")
-        guard Self.variant.contains("reassert"), let captions, let current = player.currentItem, corrections < 15 else { return }
-        let selected = current.currentMediaSelection.selectedMediaOption(in: captions.group)
-        guard (selected.map { !$0.hasMediaCharacteristic(.containsOnlyForcedSubtitles) } ?? false) != preferences.showsCaptions else { return }
-        corrections += 1
-        Logger().notice("CAPTIONS puts that right, number \\(self.corrections, privacy: .public)")
-        selectCaptions()
     }
 """), ("""            self.captions = captions
 """, """            self.captions = captions
@@ -124,21 +125,15 @@ edit("App/Player/Playback.swift", ("import AVFoundation\n", "import AVFoundation
                 Logger().notice("CAPTIONS option \\(option.displayName, privacy: .public), language \\(option.extendedLanguageTag ?? "none", privacy: .public), forced only \\(option.hasMediaCharacteristic(.containsOnlyForcedSubtitles), privacy: .public), default \\(option == captions?.group.defaultOption, privacy: .public)")
             }
 """), ("""        guard let captions, let current = player.currentItem else { return }
-        let selected = """, """        guard let captions, let current = player.currentItem, !Self.variant.contains("reassert") else { return }
+        let selected = """, """        guard let captions, let current = player.currentItem else { return }
         Logger().notice("CAPTIONS taking over the choice")
-        let selected = """), ("""        player.appliesMediaSelectionCriteriaAutomatically = false
-""", """        player.appliesMediaSelectionCriteriaAutomatically = Self.variant.contains("auto")
+        let selected = """), ("""        self.preferences = preferences
+""", """        self.preferences = preferences
         NotificationCenter.default.addObserver(forName: AVPlayerItem.mediaSelectionDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.selectionChanged() }
         }
-"""), ("""    @ObservationIgnored private var isLoading = false
-""", """    @ObservationIgnored private var isLoading = false
-    @ObservationIgnored private var corrections = 0
 """), ("""            let picture = try await asset""", """            let language = try? await asset.loadTracks(withMediaType: .audio).first?.load(.languageCode, .extendedLanguageTag)
-            let picture = try await asset"""), ("""        guard let captions else { return }
-        player.currentItem?.select(""", """        guard let captions else { return }
-        if Self.variant.contains("tell") { MACaptionAppearanceSetDisplayType(.user, showsCaptions ? .alwaysOn : .forcedOnly) }
-        player.currentItem?.select("""))
+            let picture = try await asset"""))
 edit("companion/tests/fake_ytdlp.py", (""""language=eng", str(path)]""", """"language=eng", *(["-metadata:s:a:0", "language=eng"] if video_id == "auroraedemo" else []), str(path)]"""))
 edit("UITests/TourTests.swift", ("""        let app = XCUIApplication()
         app.launch()
@@ -151,9 +146,9 @@ edit("App/Theater/RemoteWindow.swift", ("import SwiftUI\n", "import SwiftUI\nimp
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { Logger().notice("CAPTIONS height of the remote's content \\(Double($0), privacy: .public)") }
         .onReceive(NotificationCenter.default.publisher(for: .init("OPTIONS"))) { _ in withAnimation { isAdjusting.toggle() } }
 """))
-edit("App/Player/PlayerView.swift", ("import AVKit\n", "import AVKit\nimport MediaAccessibility\nimport os\n"), ("""        let controller = AVPlayerViewController()
+edit("App/Player/PlayerView.swift", ("import AVKit\n", "import AVKit\nimport os\n"), ("""        let controller = AVPlayerViewController()
 """, """        let controller = AVPlayerViewController()
-        if Playback.variant.contains("after") { MACaptionAppearanceSetDisplayType(.user, model.playback.showsCaptions ? .alwaysOn : .forcedOnly) }
+        Logger().notice("CAPTIONS setting before the player \\(captionSetting.rawValue, privacy: .public), and after \\(MACaptionAppearanceGetDisplayType(.user).rawValue, privacy: .public)")
         if Playback.variant.contains("restrict") {
             let can = controller.responds(to: Selector(("setAllowedSubtitleOptionLanguages:")))
             Logger().notice("CAPTIONS languages can be restricted: \\(can, privacy: .public)")
