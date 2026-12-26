@@ -177,7 +177,7 @@ public final class Stage {
     public func leaveTheater(with actions: some StageActions) async {
         // visionOS puts a new window right in front of one that's already open, and the remote sits low. With the remote gone,
         // the window comes to where the viewer is looking. But if the Digital Crown closes the space in the meantime, there's
-        // no time to lose: once an app has nothing open, it's in the background and can't open a window.
+        // no time to lose: visionOS puts an app that has nothing open to sleep right away, and then it can't ask for a window.
         start { await self.close(.remote, with: actions) }
         await wait(atMost: 10) { !isOpen(.remote) || !isLeaving }
         await open(.main, with: actions)

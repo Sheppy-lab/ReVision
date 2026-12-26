@@ -358,6 +358,18 @@ jobs:
             xcrun simctl terminate "$DEVICE" com.sheppylab.ReVision 2>/dev/null || true
           done
 
+  what:
+    name: What this Mac has (${{ matrix.runner }})
+    if: contains(inputs.parts, 'what')
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(inputs.runners) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    steps:
+      - run: sw_vers; sysctl -n hw.ncpu hw.memsize; ls -d /Applications/Xcode*; xcode-select -p; xcrun simctl list runtimes; xcrun simctl list devices available | grep -i vision
+
   network:
     name: Reach the Mac over the network (${{ matrix.runner }})
     if: contains(inputs.parts, 'network')
