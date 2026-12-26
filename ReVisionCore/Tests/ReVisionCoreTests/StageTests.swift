@@ -39,20 +39,33 @@ struct StageTests {
         }
     }
 
-    @Test(arguments: [false, true]) func changingOnesMindIsFine(twice: Bool) async {
-        let headset = PretendHeadset(pace: .init(windowComes: 1.7, windowGoes: 1.2, spaceComes: 0.5, spaceGoes: 0.2))
+    @Test func changingOnesMindIsFine() async {
+        let headset = PretendHeadset(pace: .init(windowComes: 1.7, windowGoes: 1.2, spaceComes: 0.5))
         await headset.start()
         headset.watchInTheater()
         await headset.pass(seconds: 5)
         headset.pressDigitalCrown()
-        await headset.pass(seconds: 2)
+        await headset.pass(seconds: 2.5)
         headset.watchInTheater()  // The remote is still closing, so that one won't do.
-        if twice {
-            await headset.pass(seconds: 0.6)
-            headset.pressDigitalCrown()  // Now both windows are closing, and one of them is needed again.
+        await headset.pass(seconds: 10)
+        #expect(headset.whatIsOpen == ["remote", "theater"] && headset.isPlaying, "\(headset)")
+    }
+
+    /// The app is still busy with the first time then.
+    @Test func changingOnesMindTwiceIsFineToo() async {
+        for moment in stride(from: 0.6, through: 2.6, by: 0.05) {
+            let headset = PretendHeadset(pace: .init(windowComes: 0.5, windowGoes: 1, spaceComes: 0.5, spaceGoes: 0.1))
+            await headset.start()
+            headset.watchInTheater()
+            await headset.pass(seconds: 0.9)
+            headset.pressDigitalCrown()
+            await headset.pass(seconds: 2)
+            headset.watchInTheater()
+            await headset.pass(seconds: moment)
+            headset.pressDigitalCrown()
+            await headset.pass(seconds: 10)
+            #expect(headset.whatIsOpen == ["main"] && !headset.isPlaying && headset.problems.isEmpty, "\(moment) s: \(headset)")
         }
-        await headset.pass(seconds: 20)
-        #expect(headset.whatIsOpen == (twice ? ["main"] : ["remote", "theater"]) && headset.isPlaying == !twice, "\(headset)")
     }
 
     @Test func tappingTheScreenBringsBackOneRemote() async {
@@ -237,8 +250,8 @@ private final class PretendHeadset: StageActions, @MainActor CustomStringConvert
     private let pace: Pace
     private var windows: [String: (kind: Stage.Window, state: State)] = [:]
     private var space = State.closed
-    /// Whether the viewer has closed a window since one last opened. Then it's fine if none is left.
-    private var viewerClosedWindow = false
+    /// What the viewer has closed, unless it has come back since. Without any of that there has to be a window.
+    private var closedByViewer: Set<Stage.Window> = []
     /// The window that the viewer has just asked for. Until it's there the app doesn't know, and may open one as well.
     private var surprise: String?
     /// Whether the space's view is there. It is before the space has quite opened.
@@ -275,7 +288,7 @@ private final class PretendHeadset: StageActions, @MainActor CustomStringConvert
     var problems: [String] {
         let isTheater = stage.space == .theater
         var problems: [String] = []
-        if windows.isEmpty, !viewerClosedWindow { problems.append("no window") }
+        if windows.isEmpty, closedByViewer.isEmpty { problems.append("no window") }
         if windows.values.contains(where: { $0.kind == (isTheater ? .main : .remote) }) { problems.append("the wrong window") }
         if windows.isEmpty, !isTheater, isPlaying { problems.append("sound from nowhere") }
         if windows.isEmpty, !isTheater, space != .closed { problems.append("stranded in the surroundings") }
@@ -352,7 +365,7 @@ private final class PretendHeadset: StageActions, @MainActor CustomStringConvert
     @discardableResult func closeWindow(_ kind: Stage.Window) -> Bool {
         guard let name = windows.first(where: { $0.value == (kind, .open) })?.key else { return false }
         tell("closed the \(kind)")
-        viewerClosedWindow = true
+        closedByViewer.insert(kind)
         windows[name]?.state = .going
         after(0.2) { self.gone(name) }
         return true
@@ -389,7 +402,7 @@ private final class PretendHeadset: StageActions, @MainActor CustomStringConvert
         after(pace.windowComes) { [self] in
             windows[name]?.state = .open
             if name == surprise { surprise = nil }
-            viewerClosedWindow = false
+            closedByViewer.remove(kind)
             stage.opened(kind, name: name)
             if kind == .main { clock.start { [self] in await stage.handOverToRemote(with: self) } }  // what its view does first
         }

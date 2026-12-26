@@ -101,13 +101,14 @@ struct SavingTests {
         #expect(await eventually { mac.nearby.isEmpty })
 
         // It goes by a name like "my-mac.local", and by a number that someone might type instead.
-        let number = try #require(MacConnection.address(from: try number(of: try #require(address.host()))))
+        let name = try #require(address.host())
+        let number = try #require(MacConnection.address(from: number(of: name)))
         for address in [address, number] {
             #expect(try await CompanionClient(address: address).hello() == "Test Mac", "\(address)")
         }
     }
 
-    /// The network address behind a name.
+    /// The network address behind a name, such as 192.168.1.20.
     private func number(of name: String) throws -> String {
         var hints = addrinfo()
         hints.ai_family = AF_INET
