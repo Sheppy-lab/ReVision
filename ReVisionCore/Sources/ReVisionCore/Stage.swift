@@ -75,6 +75,10 @@ public final class Stage {
     @ObservationIgnored private var coming: Set<Window> = []
     /// What's been asked to close and isn't gone yet, by how many are seeing to that.
     @ObservationIgnored private var going: [Window: Int] = [:]
+    /// How many are seeing to it that the space closes.
+    @ObservationIgnored private var closers = 0
+    /// Whether the viewer wants surroundings. The last ones may still be closing when they do again.
+    @ObservationIgnored private var wantsBackdrop = false
     /// How many reasons there are to leave the style alone for now.
     @ObservationIgnored private var styleHolds = 0
 
@@ -167,14 +171,17 @@ public final class Stage {
 
     /// Puts the surroundings behind the main window.
     public func openBackdrop(with actions: some StageActions) async {
-        guard space == .closed else { return }
+        wantsBackdrop = true
+        await wait(atMost: 10) { closers == 0 }
+        guard space == .closed, wantsBackdrop else { return }
         space = .backdrop  // already, so that the theater doesn't open a second space if it's asked for in the meantime
         if await !openSpace(with: actions) { failedToOpenSpace() }
     }
 
     /// Takes the surroundings away, unless the theater has them by now.
     public func closeBackdrop(with actions: some StageActions) async {
-        await closeSpace(with: actions) { space == .backdrop }
+        wantsBackdrop = false
+        await closeSpace(with: actions) { space == .backdrop && !wantsBackdrop }
     }
 
     /// Takes the surroundings away if nothing is in front of them any more. They'd leave the viewer stranded.
@@ -246,10 +253,12 @@ public final class Stage {
     }
 
     private func closeSpace(with actions: some StageActions, while isUnwanted: () -> Bool) async {
+        closers += 1
         for _ in 0..<40 where isUnwanted() {
             await actions.closeSpace()  // more than once, because it's no use while the space is still opening
             await sleep(.milliseconds(250))
         }
+        closers -= 1
     }
 
     /// Opens a window unless it's there or on its way, and returns once it's there or won't come.

@@ -54,6 +54,7 @@ With a free Apple Account, the installed app stops opening after seven days, and
 | --- | --- |
 | Downloads that used to work now fail | `brew upgrade yt-dlp`, then try again |
 | The headset can't find the Mac | Check that both are on the same network, and that ReVision is on under Settings › Privacy & Security › Local Network on Vision Pro. You can also type the address the companion shows. |
+| The big screen isn't in front of you | Hold the Digital Crown until it is. |
 | YouTube wants proof you're not a bot | Wait an hour or so. The companion fetches one video at a time to make this rare. |
 | 4K takes a long time | The Mac is converting it. 1080p usually needs no conversion. |
 

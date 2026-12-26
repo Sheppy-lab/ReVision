@@ -204,6 +204,35 @@ struct StageTests {
         #expect(headset.whatIsOpen == ["remote", "theater"] && headset.isPlaying, "\(headset)")
     }
 
+    /// Taking the last ones away can take longer than changing one's mind.
+    @Test(arguments: [0.3, 5], [0.2, 0.8, 2.3]) func surroundingsCanComeBackAtAnyTime(offAfter seconds: Double, spaceGoes: Double) async {
+        for moment in stride(from: 0.0, through: 4, by: 0.05) {
+            let headset = PretendHeadset(pace: .init(spaceComes: 2, spaceGoes: spaceGoes))
+            await headset.start()
+            headset.chooseSurroundings()
+            await headset.pass(seconds: seconds)
+            headset.turnOffSurroundings()
+            await headset.pass(seconds: moment)
+            headset.look(.full)
+            headset.chooseSurroundings()
+            await headset.pass(seconds: 10)
+            #expect(headset.whatIsOpen == ["main", "surroundings"], "\(moment) s: \(headset)")
+            #expect(headset.problems.isEmpty && headset.mishaps.isEmpty, "\(moment) s: \(headset)")
+            // As long as the first ones are still opening, there's no need to close them.
+            if seconds + moment < 2 { #expect(headset.spaces == 1, "\(moment) s: \(headset)") }
+
+            // And off once more, before they're back.
+            headset.turnOffSurroundings()
+            await headset.pass(seconds: moment)
+            headset.chooseSurroundings()
+            await headset.pass(seconds: 0.1)
+            if headset.turnOffSurroundings() {
+                await headset.pass(seconds: 10)
+                #expect(headset.whatIsOpen == ["main"] && headset.mishaps.isEmpty, "\(moment) s: \(headset)")
+            }
+        }
+    }
+
     /// There'd be no way out of them, except for the Digital Crown.
     @Test func surroundingsGoWithTheWindow() async {
         let headset = PretendHeadset(pace: .init(spaceComes: 3))
@@ -338,6 +367,8 @@ private final class PretendHeadset: StageActions, @MainActor CustomStringConvert
     private(set) var stage: Stage!
     private(set) var isPlaying = false
     private(set) var pauses = 0
+    /// How many times the space has opened, or tried to.
+    private(set) var spaces = 0
     /// What should never happen, not even for a moment.
     private(set) var mishaps: [String] = []
     /// Whether the next space won't open, for reasons of visionOS's own.
@@ -365,6 +396,10 @@ private final class PretendHeadset: StageActions, @MainActor CustomStringConvert
     private(set) var style: Stage.Style?
     /// What the viewer has closed, unless it has come back since. Without any of that there has to be a window.
     private var closedByViewer: Set<Stage.Window> = []
+    /// What the last thing that the viewer did should lead to, unless either would do.
+    private var wish: Stage.Space? = .closed
+    /// Whether it's the Digital Crown that has closed the space, or is about to.
+    private var isCrownPressed = false
     /// The window that the viewer has just asked for. Until it's there the app doesn't know, and may open one as well.
     private var surprise: String?
     /// Whether the space's view is there. It is before the space has quite opened.
@@ -409,6 +444,7 @@ private final class PretendHeadset: StageActions, @MainActor CustomStringConvert
         if (space == .open) != (stage.space != .closed) { problems.append("the space is \(space)") }
         if space == .open, style != stage.wantedStyle { problems.append("the space is \(style.map { "\($0)" } ?? "black")") }
         if stage.isLeaving { problems.append("still leaving") }
+        if let wish, wish != stage.space { problems.append("the viewer wanted it to be \(wish)") }
         return problems
     }
 
@@ -425,6 +461,7 @@ private final class PretendHeadset: StageActions, @MainActor CustomStringConvert
     @discardableResult func watchInTheater(whilePlaying isPlaying: Bool = true) -> Bool {
         guard hasOpen(.main), stage.space != .theater else { return false }
         tell("theater")
+        wish = space == .going ? .closed : .theater  // too soon, and then it stays in the window
         stage.askForTheater(whilePlaying: isPlaying)
         self.isPlaying = false  // the system's player pauses when it loses the video
         guard let request = stage.takeRequest() else {
@@ -438,6 +475,7 @@ private final class PretendHeadset: StageActions, @MainActor CustomStringConvert
     @discardableResult func leave() -> Bool {
         guard hasOpen(.remote), !stage.isLeaving, stage.space == .theater else { return false }
         tell("leave")
+        wish = .closed
         stage.askToLeave()
         return true
     }
@@ -452,13 +490,15 @@ private final class PretendHeadset: StageActions, @MainActor CustomStringConvert
     @discardableResult func pressDigitalCrown() -> Bool {
         guard space == .open else { return false }
         tell("Digital Crown")
+        (wish, isCrownPressed) = (.closed, true)
         clock.start { [self] in await closeSpace() }
         return true
     }
 
     @discardableResult func chooseSurroundings() -> Bool {
-        guard hasOpen(.main), stage.space == .closed else { return false }
+        guard hasOpen(.main), stage.space != .theater || stage.isLeaving else { return false }
         tell("surroundings")
+        wish = isCrownPressed && space == .going ? nil : .backdrop  // the app may not know of that yet
         clock.start { [self] in await stage.openBackdrop(with: self) }
         return true
     }
@@ -476,6 +516,7 @@ private final class PretendHeadset: StageActions, @MainActor CustomStringConvert
     @discardableResult func turnOffSurroundings() -> Bool {
         guard hasOpen(.main), stage.space == .backdrop else { return false }
         tell("no surroundings")
+        wish = .closed
         clock.start { [self] in await stage.closeBackdrop(with: self) }
         return true
     }
@@ -483,6 +524,7 @@ private final class PretendHeadset: StageActions, @MainActor CustomStringConvert
     @discardableResult func openFromHomeView() -> Bool {
         guard windows.isEmpty else { return false }  // otherwise it only brings those to the front
         tell("opened from the Home View")
+        if stage.space == .backdrop { wish = nil }  // just in time or not
         surprise = bring(.main)
         return true
     }
@@ -490,6 +532,7 @@ private final class PretendHeadset: StageActions, @MainActor CustomStringConvert
     @discardableResult func closeWindow(_ kind: Stage.Window) -> Bool {
         guard let name = windows.first(where: { $0.value == (kind, .open) })?.key else { return false }
         tell("closed the \(kind)")
+        if kind == .main, stage.space == .backdrop { wish = windows.count == 1 ? .closed : nil }
         closedByViewer.insert(kind)
         windows[name]?.state = .going
         after(0.2) { self.gone(name) }
@@ -561,10 +604,11 @@ private final class PretendHeadset: StageActions, @MainActor CustomStringConvert
 
     func openSpace() async -> Bool {
         guard space == .closed else { return false }
-        (space, style, lastChangeOfStyle) = (.coming, knownStyle, clock.now)
+        (space, style, lastChangeOfStyle, isCrownPressed) = (.coming, knownStyle, clock.now, false)
+        spaces += 1
         await clock.sleep(for: .seconds(pace.spaceComes * 0.8))
         guard !isOutOfSorts else {
-            (space, isOutOfSorts) = (.closed, false)
+            (space, isOutOfSorts, wish) = (.closed, false, .closed)
             return false
         }
         hasSpaceView = true

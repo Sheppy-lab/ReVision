@@ -62,7 +62,7 @@ final class TourTests: XCTestCase {
         app.buttons["Pause"].firstMatch.tap()
         XCTAssert(app.buttons["Play"].firstMatch.waitForExistence(timeout: Self.patience))
         leaveTheater(in: app, picture: "5-2-paused")
-        XCTAssert(playButton(in: app).wait(for: \.label, toEqual: "Play", timeout: Self.patience), "The video should still be paused")
+        expectPause(in: app)
 
         // The theater is among the player's environments, and leaving it leads back to the same video.
         let theater = anything("ReVision Theater", in: app)
@@ -92,19 +92,23 @@ final class TourTests: XCTestCase {
     func test3WatchInTheTheater() {
         let app = launch()
         XCTAssert(card("Sunset", in: app).waitForExistence(timeout: Self.patience))
-        let room = picture("6-1-room")
+        let room = picture("6-1-room")?.wall ?? 0
         let options = enterTheater(with: "Sunset", in: app)
-        see("6-2-theater", "The screen should show the video, in a dimmed room") { $0.showsSunset && $0.wall < (room?.wall ?? 0) * 0.7 }
+        see("6-2-theater", "The screen should show the video, in a dimmed room") { $0.showsSunset && $0.wall < room * 0.7 }
 
         options.tap()
-        for (index, seat) in ["Cinema", "Plane seat", "Lying down", "Front row"].enumerated() {
+        for (index, seat) in ["Front row", "Cinema", "Lying down", "Plane seat"].enumerated() {
             app.buttons[seat].firstMatch.tap()
             // Someone lying down has it above them, where this picture doesn't reach.
             see("7-\(index + 1)-\(seat)", "\(seat) should show the video") { $0.showsSunset || seat == "Lying down" }
         }
-        for (index, surroundings) in ["Void", "Stars", "Dusk"].enumerated() {
+        XCTAssertGreaterThan(app.staticTexts["Sunset from the pier"].firstMatch.frame.minY, 20, "The remote should have grown with its options")
+        // The last seat has the smallest screen, and so the most to see around it.
+        for (index, (surroundings, light)) in [("Void", 0...0.1), ("Stars", 0...0.1), ("Dusk", 0.1...0.4)].enumerated() {
             app.buttons[surroundings].firstMatch.tap()
-            see("8-\(index + 1)-\(surroundings)", "\(surroundings) should show the video") { $0.showsSunset }
+            see("8-\(index + 1)-\(surroundings)", "\(surroundings) should show the video, and take the room's place") {
+                $0.showsSunset && light.contains($0.wall / room)
+            }
         }
 
         // Leaving brings the window back, still playing the same video.
@@ -129,7 +133,7 @@ final class TourTests: XCTestCase {
         XCUIDevice.shared.press(.home)
         XCTAssert(back(in: app).waitForExistence(timeout: Self.patience), "The video should be waiting in the window")
         XCTAssert(anything("Leave theater", in: app).waitForNonExistence(timeout: Self.patience), "The remote should be gone")
-        XCTAssert(playButton(in: app).wait(for: \.label, toEqual: "Play", timeout: Self.patience), "The video should have paused")
+        expectPause(in: app)
         see("10-window", "The window should be where the viewer is looking") { $0.showsSunsetInPlayer }
     }
 
@@ -190,6 +194,13 @@ final class TourTests: XCTestCase {
     @MainActor
     private func playButton(in app: XCUIApplication) -> XCUIElement {
         app.buttons["UIA.LinearMediaKit.PlaybackControls.toggle-playback"].firstMatch
+    }
+
+    /// Makes sure that the video has paused in the system's player. One that has ended would say "Play" as well.
+    @MainActor
+    private func expectPause(in app: XCUIApplication) {
+        XCTAssert(playButton(in: app).wait(for: \.label, toEqual: "Play", timeout: Self.patience), "The video should have paused")
+        XCTAssertFalse(app.staticTexts["RemainingTime"].firstMatch.label.hasSuffix("−0:00"), "The video ended instead of pausing")
     }
 
     /// Taps one of a paused player's controls until what it leads to is there.
@@ -290,19 +301,20 @@ private struct Sight {
         return (average { $0.red }, average { $0.green }, average { $0.blue })
     }
 
-    /// Whether the demo's sunset is ahead, as bright as it was drawn. Its glow by itself is paler.
-    var showsSunset: Bool { showsSunset(horizon: 200) }
+    /// Whether the demo's sunset is ahead, about as bright as it was drawn. Its glow by itself is paler.
+    var showsSunset: Bool { showsSunset(horizon: 190, startingAbove: 26) }
 
-    /// Whether it's ahead in the system's player, which takes some light away while its controls are up.
-    var showsSunsetInPlayer: Bool { showsSunset(horizon: 175) }
+    /// Whether it's ahead in the system's player, which takes some light away while its controls are up. A window that has
+    /// come up in front of the remote sits too low.
+    var showsSunsetInPlayer: Bool { showsSunset(horizon: 175, startingAbove: 15) }
 
-    /// Looks for a deep blue sky, and below it an orange horizon at least this bright.
-    private func showsSunset(horizon: Double) -> Bool {
-        let ahead = (2..<26).map { colors(columns: 20..<44, rows: $0..<$0 + 1) }
-        guard let sky = ahead.firstIndex(where: { $0.contains { $0.blue > 75 && $0.blue > $0.red * 1.25 } }),
-            let sun = ahead.firstIndex(where: { $0.contains { $0.red > horizon && $0.red > $0.blue * 1.5 } })
+    /// Looks for a deep blue sky that starts above this row, and below it for an orange horizon at least this bright.
+    private func showsSunset(horizon: Double, startingAbove lowest: Int) -> Bool {
+        func firstRow(where isRight: (Color) -> Bool) -> Int? { (2..<26).first { colors(columns: 20..<44, rows: $0..<$0 + 1).contains(where: isRight) } }
+        guard let sky = firstRow(where: { $0.blue > 75 && $0.blue > $0.red * 1.25 }),
+            let sun = firstRow(where: { $0.red > horizon && $0.red > $0.blue * 1.5 })
         else { return false }
-        return sky < sun
+        return sky < sun && sky < lowest
     }
 
     /// Whether the demo's reef is all around: bright blue water, out to the edge.

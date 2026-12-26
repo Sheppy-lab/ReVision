@@ -62,6 +62,13 @@ edit("App/AppModel.swift", ("import SwiftUI\n", "import SwiftUI\nimport os\n"), 
         await picture("1-window")
         await theater()
         await picture("2-theater")
+        NotificationCenter.default.post(name: .init("OPTIONS"), object: nil)
+        await wait(5)
+        let windows = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.windows.first?.bounds.height }
+        Logger().notice("CAPTIONS \\(mode, privacy: .public) heights of the windows \\("\\(windows)", privacy: .public)")
+        await picture("2-theater-options")
+        NotificationCenter.default.post(name: .init("OPTIONS"), object: nil)
+        await wait(3)
         playback.showsCaptions = true
         await wait(4)
         await picture("3-theater-on")
@@ -121,6 +128,11 @@ edit("App/Player/Playback.swift", ("import AVFoundation\n", "import AVFoundation
         preferences.showsCaptions = """, """        guard let captions, let current = player.currentItem else { return }
         Logger().notice("CAPTIONS taking over the choice")
         preferences.showsCaptions = """))
+edit("App/Theater/RemoteWindow.swift", ("import SwiftUI\n", "import SwiftUI\nimport os\n"), ("""        .fixedSize(horizontal: false, vertical: true)  // the window grows only as far as this could shrink
+""", """        .fixedSize(horizontal: false, vertical: Playback.captionMode != "again")
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { Logger().notice("CAPTIONS height of the remote's content \\(Double($0), privacy: .public)") }
+        .onReceive(NotificationCenter.default.publisher(for: .init("OPTIONS"))) { _ in withAnimation { isAdjusting.toggle() } }
+"""))
 edit("App/Player/PlayerView.swift", ("""        controller.player = model.playback.player
 """, """        controller.player = model.playback.player
         model.playback.windowIsShowing()

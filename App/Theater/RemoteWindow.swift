@@ -63,6 +63,7 @@ struct RemoteWindow: View {
         }
         .padding(28)
         .frame(width: 640)
+        .fixedSize(horizontal: false, vertical: true)  // the window grows only as far as this could shrink
         .animation(.default, value: playback.skipped)
         .onAppear { playback.noticeChoices() }
         .background { WindowWatcher { name in model.stage.opened(.remote, name: name) } }
