@@ -39,9 +39,9 @@ final class TheaterScene {
     private let session = ARKitSession()
     private let tracking = WorldTrackingProvider()
 
+    private let frames = FrameReader()
     private var glowField = GlowField()
     private var glowTexture: TextureResource?
-    private var pictureOutput: (item: AVPlayerItem, output: AVPlayerItemVideoOutput)?
 
     init() {
         root.addChild(mount)
@@ -192,6 +192,7 @@ final class TheaterScene {
 
     /// Keeps the glow in step with the picture, until the space closes.
     func followPicture(of playback: Playback) async {
+        defer { frames.stop() }
         var last = CACurrentMediaTime()
         var drawnSize = SIMD2<Float>.zero
         while !Task.isCancelled {
@@ -201,29 +202,15 @@ final class TheaterScene {
                 drawnSize = size
                 layOut()
             }
-            guard glow.isEnabled, mount.isEnabled, let frame = nextFrame(of: playback.player) else { continue }
+            guard glow.isEnabledInHierarchy else {
+                frames.stop()
+                continue
+            }
+            guard let frame = frames.nextFrame(of: playback.player) else { continue }
             let now = CACurrentMediaTime()
             drawGlow(from: frame, elapsed: now - last)
             last = now
         }
-    }
-
-    /// A tiny copy of the current frame. Asking for it this small lets the video hardware do the averaging.
-    private func nextFrame(of player: AVPlayer) -> CVPixelBuffer? {
-        guard let item = player.currentItem else { return nil }
-        if pictureOutput?.item !== item {
-            let output = AVPlayerItemVideoOutput(pixelBufferAttributes: [
-                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
-                kCVPixelBufferWidthKey as String: 32,
-                kCVPixelBufferHeightKey as String: 18,
-            ])
-            item.add(output)
-            pictureOutput = (item, output)
-        }
-        guard let output = pictureOutput?.output else { return nil }
-        let time = output.itemTime(forHostTime: CACurrentMediaTime())
-        guard output.hasNewPixelBuffer(forItemTime: time) else { return nil }
-        return output.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: nil)
     }
 
     private func drawGlow(from frame: CVPixelBuffer, elapsed: Double) {

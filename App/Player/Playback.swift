@@ -81,6 +81,11 @@ final class Playback {
         layout.aspectRatio(frameWidth: item?.width ?? 0, frameHeight: item?.height ?? 0)
     }
 
+    /// The glow needs the video decoded a second time. A single 8K one is already about all the headset's decoder can do.
+    var canGlow: Bool {
+        max(item?.width ?? 0, item?.height ?? 0) <= 4096
+    }
+
     var chapter: Chapter? {
         item?.chapters.last { $0.start <= time }
     }

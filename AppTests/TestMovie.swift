@@ -2,9 +2,9 @@ import AVFoundation
 
 /// Movies made on the spot, so the tests need no media files.
 nonisolated enum TestMovie {
-    /// Every frame is red in its upper half and blue in its lower half.
+    /// Every frame is red in its upper half and blue in its lower half, or the other way around once they've swapped.
     @concurrent
-    static func make(width: Int, height: Int, seconds: Int = 1, turned: Bool = false) async throws -> URL {
+    static func make(width: Int, height: Int, seconds: Int = 1, turned: Bool = false, swapsAfter: Int = .max) async throws -> URL {
         let url = URL.temporaryDirectory.appending(path: "\(UUID()).mp4")
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
         let input = AVAssetWriterInput(
@@ -16,28 +16,33 @@ nonisolated enum TestMovie {
         guard writer.startWriting() else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
         writer.startSession(atSourceTime: .zero)
 
-        var frame: CVPixelBuffer?
-        CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_32BGRA, [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &frame)
-        guard let frame else { throw CocoaError(.fileWriteUnknown) }
-        CVPixelBufferLockBaseAddress(frame, [])
-        let rowLength = CVPixelBufferGetBytesPerRow(frame)
-        let bytes = CVPixelBufferGetBaseAddress(frame)!.assumingMemoryBound(to: UInt8.self)
-        for y in 0..<height {
-            for x in 0..<width {
-                let pixel = bytes + y * rowLength + x * 4
-                (pixel[0], pixel[1], pixel[2], pixel[3]) = y < height / 2 ? (0, 0, 255, 255) : (255, 0, 0, 255)
-            }
-        }
-        CVPixelBufferUnlockBaseAddress(frame, [])
-
+        let frame = try picture(width: width, height: height, isRedOnTop: true)
+        let swapped = try picture(width: width, height: height, isRedOnTop: false)
         for index in 0..<(seconds * 30) {
             while !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(5)) }
-            adaptor.append(frame, withPresentationTime: CMTime(value: CMTimeValue(index), timescale: 30))
+            adaptor.append(index / 30 < swapsAfter ? frame : swapped, withPresentationTime: CMTime(value: CMTimeValue(index), timescale: 30))
         }
         input.markAsFinished()
         await writer.finishWriting()
         if let error = writer.error { throw error }
         return url
+    }
+
+    private static func picture(width: Int, height: Int, isRedOnTop: Bool) throws -> CVPixelBuffer {
+        var frame: CVPixelBuffer?
+        CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_32BGRA, [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &frame)
+        guard let frame else { throw CocoaError(.fileWriteUnknown) }
+        CVPixelBufferLockBaseAddress(frame, [])
+        defer { CVPixelBufferUnlockBaseAddress(frame, []) }
+        let rowLength = CVPixelBufferGetBytesPerRow(frame)
+        let bytes = CVPixelBufferGetBaseAddress(frame)!.assumingMemoryBound(to: UInt8.self)
+        for y in 0..<height {
+            for x in 0..<width {
+                let pixel = bytes + y * rowLength + x * 4
+                (pixel[0], pixel[1], pixel[2], pixel[3]) = (y < height / 2) == isRedOnTop ? (0, 0, 255, 255) : (255, 0, 0, 255)
+            }
+        }
+        return frame
     }
 }
 

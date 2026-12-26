@@ -69,3 +69,31 @@ jobs:
             base64 -b 4000 -i small.jpg
             echo "END PICTURE"
           done
+
+  old-way:
+    name: Does the test notice (macos-26)
+    if: contains(inputs.runners, 'macos-26')
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - name: Put the mistake back in
+        run: |
+          python3 - <<'END'
+          path = "App/Theater/FrameReader.swift"
+          text = open(path).read()
+          line = "        keepUp(with: original)\n\n"
+          assert text.count(line) == 1
+          mistake = """        if !item.outputs.contains(where: { $0 is AVPlayerItemVideoOutput }) {
+                      item.add(AVPlayerItemVideoOutput(pixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]))
+                  }
+          """
+          open(path, "w").write(text.replace(line, line + mistake))
+          END
+          git diff
+      - name: Test the theater
+        run: |
+          device=$(xcrun simctl list devices available | grep -E '^ +Apple Vision Pro' | tail -1 | grep -oE '[0-9A-F]{8}-[0-9A-F-]{27}' || true)
+          [ -n "$device" ] || device=$(xcrun simctl create 'Apple Vision Pro' 'Apple Vision Pro')
+          xcodebuild test -project ReVision.xcodeproj -scheme ReVision -destination "platform=visionOS Simulator,id=$device" \
+            -derivedDataPath build -only-testing:ReVisionTests/TheaterTests | grep -E "error:|✔|✘|\*\* " || true

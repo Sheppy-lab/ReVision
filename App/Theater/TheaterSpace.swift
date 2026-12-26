@@ -21,11 +21,8 @@ struct TheaterSpace: View {
     }
 
     var body: some View {
-        let viewing = model.preferences.viewing
         let playback = model.playback
-        let arrangement = TheaterScene.Arrangement(
-            viewing: viewing, layout: playback.layout, aspectRatio: Float(playback.aspectRatio),
-            showsScreen: model.space == .theater && playback.item != nil)
+        let arrangement = self.arrangement
 
         RealityView { content in
             content.add(scene.root)
@@ -36,7 +33,7 @@ struct TheaterSpace: View {
                 if model.isRemoteOpen { playback.togglePlaying() } else { openWindow(id: SceneID.remote) }
             }
         )
-        .preferredSurroundingsEffect(viewing.surroundings == .room ? .dim(intensity: Double(viewing.dimming)) : nil)
+        .preferredSurroundingsEffect(surroundingsEffect)
         .persistentSystemOverlays(model.space == .theater ? .hidden : .automatic)
         .onChange(of: arrangement, initial: true) { scene.arrange(arrangement, for: playback) }
         .onChange(of: model.recentering) { Task { await scene.faceViewer() } }
@@ -49,6 +46,21 @@ struct TheaterSpace: View {
         .task { await scene.followPicture(of: playback) }
         .onAppear { if model.space == .closed { model.space = .backdrop } }
         .onDisappear(perform: closed)
+    }
+
+    private var arrangement: TheaterScene.Arrangement {
+        let playback = model.playback
+        var viewing = model.preferences.viewing
+        if !playback.canGlow { viewing.glow = 0 }
+        return TheaterScene.Arrangement(
+            viewing: viewing, layout: playback.layout, aspectRatio: Float(playback.aspectRatio),
+            showsScreen: model.space == .theater && playback.item != nil)
+    }
+
+    private var surroundingsEffect: SurroundingsEffect? {
+        let viewing = model.preferences.viewing
+        // The system wants to know how much of the room's light to leave, not how much to take away.
+        return viewing.surroundings == .room ? .dim(intensity: Double(1 - viewing.dimming)) : nil
     }
 
     private var nowPlaying: NowPlaying {

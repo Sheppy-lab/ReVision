@@ -35,6 +35,7 @@ struct ViewingControls: View {
                     // The system draws 3D itself, and only on a flat screen. Upright videos stay flat too.
                     .disabled(model.playback.layout.eyes != .mono || model.playback.aspectRatio <= 1)
                 row("Glow", $preferences.viewing.glow, in: 0...1, value: percent(preferences.viewing.glow))
+                    .disabled(!model.playback.canGlow)
             }
 
             Picker("Surroundings", selection: $preferences.viewing.surroundings) {
