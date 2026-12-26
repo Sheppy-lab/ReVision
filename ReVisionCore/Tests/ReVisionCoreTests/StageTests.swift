@@ -174,6 +174,23 @@ struct StageTests {
         #expect(headset.problems.isEmpty && headset.mishaps.isEmpty, "\(headset)")
     }
 
+    @Test func surroundingsDontComeAfterTheTheater() async {
+        let headset = PretendHeadset()
+        await headset.start()
+        headset.chooseSurroundings()
+        await headset.pass(seconds: 5)
+        headset.neglectNextClosing(isDeaf: true)
+        headset.turnOffSurroundings()
+        await headset.pass(seconds: 1)
+        headset.chooseSurroundings()
+        await headset.pass(seconds: 1)
+        headset.watchInTheater()
+        await headset.pass(seconds: 1)
+        headset.pressDigitalCrown()
+        await headset.pass(seconds: 10)
+        #expect(headset.whatIsOpen == ["main"] && headset.problems.isEmpty && headset.mishaps.isEmpty, "\(headset)")
+    }
+
     @Test func theTheaterUsesSurroundingsThatAreStillComing() async {
         let headset = PretendHeadset(pace: .init(spaceComes: 3))
         await headset.start()
@@ -533,8 +550,8 @@ private final class PretendHeadset: StageActions, @MainActor CustomStringConvert
     @discardableResult func pressDigitalCrown() -> Bool {
         guard space == .open else { return false }
         tell("Digital Crown")
-        // If the app has asked for that too, it can't tell who it was. Then surroundings may come back.
-        (wish, isCrownPressed) = (unanswered > 0 && stage.space == .backdrop ? nil : .closed, true)
+        // If the app has asked for that too, it can't tell who it was. Then surroundings that have been picked since still come.
+        (wish, isCrownPressed) = (unanswered > 0 && wish == .backdrop ? nil : .closed, true)
         clock.start { [self] in await letSpaceGo() }
         return true
     }

@@ -116,6 +116,7 @@ public final class Stage {
         guard space != .theater else { return }
         request = Request(needsSpace: space == .closed, wasPlaying: isPlaying)
         space = .theater  // takes the picture out of the window
+        wantsBackdrop = false  // the theater comes instead of any that are still to come
     }
 
     /// The request, for the first window that asks for it.
