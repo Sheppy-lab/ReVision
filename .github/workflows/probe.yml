@@ -90,3 +90,48 @@ jobs:
           [ -n "$device" ] || device=$(xcrun simctl create 'Apple Vision Pro' 'Apple Vision Pro')
           xcodebuild test -project ReVision.xcodeproj -scheme ReVision -destination "platform=visionOS Simulator,id=$device" \
             -derivedDataPath build -only-testing:ReVisionTests/TheaterTests | grep -E "error:|✔|✘|\*\* " || true
+
+  calm:
+    name: What keeps the simulator busy (xcode-27)
+    if: contains(inputs.parts, 'calm')
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - name: Start a simulator
+        run: |
+          sysctl hw.ncpu hw.memsize vm.swapusage
+          device=$(xcrun simctl list devices available | grep -E '^ +Apple Vision Pro' | tail -1 | grep -oE '[0-9A-F]{8}-[0-9A-F-]{27}' || true)
+          [ -n "$device" ] || device=$(xcrun simctl create 'Apple Vision Pro' 'Apple Vision Pro')
+          echo "DEVICE=$device" >> "$GITHUB_ENV"
+          xcrun simctl bootstatus "$device" -b | tail -2
+      - name: Look at what's busy
+        run: |
+          cat > look.sh <<'END'
+          echo "=== $1"; date +%T; uptime; sysctl vm.swapusage; memory_pressure | tail -1; echo "$(ps -A | wc -l) processes"
+          ps -Aceo pcpu,rss,comm -r | head -14
+          # Whatever keeps restarting has had many process numbers.
+          for _ in $(seq 1 12); do ps -Aceo pid,comm; sleep 5; done | sort -u | awk '{$1 = ""; print}' | sort | uniq -c | sort -rn | awk '$1 > 2' | head -30
+          END
+          bash look.sh "just started"
+          sleep 60
+          bash look.sh "three minutes later"
+          echo "=== crash reports"
+          ls ~/Library/Logs/DiagnosticReports 2>/dev/null | sed -E 's/-20[0-9]{2}-.*//' | sort | uniq -c | sort -rn | head -30
+          newest=$(ls -t ~/Library/Logs/DiagnosticReports/*managedapp* 2>/dev/null | head -1); [ -z "$newest" ] || head -c 3000 "$newest"
+          echo; echo "=== services that ended badly"
+          xcrun simctl spawn "$DEVICE" launchctl list | awk '$2 != 0' | head -80
+          echo "=== labels"
+          xcrun simctl spawn "$DEVICE" launchctl list | grep -iE "managedapp|automationmode|diagnostic|chronod|widget|spotlight|news|reportcrash" | head -40
+      - name: Switch the busiest ones off
+        run: |
+          sudo mdutil -a -i off | tail -2 || true
+          for name in managedappdistributiond automationmode chronod newsd ReportCrash; do
+            for label in $(xcrun simctl spawn "$DEVICE" launchctl list | awk '{print $3}' | grep -i "$name"); do
+              for domain in system "user/$(id -u)" "gui/$(id -u)" user/0; do
+                if out=$(xcrun simctl spawn "$DEVICE" launchctl bootout "$domain/$label" 2>&1); then echo "off: $domain/$label"; break; else echo "no: $domain/$label: $out"; fi
+              done
+            done
+          done
+          bash look.sh "right after"
+          sleep 60
+          bash look.sh "three minutes after"
