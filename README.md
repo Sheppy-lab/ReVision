@@ -2,6 +2,11 @@
 
 A viewer for Apple Vision Pro that saves YouTube videos so you can watch them anywhere, with or without a connection.
 
+<p>
+  <img src="docs/theater.jpg" width="49%" alt="A sunset on a big screen in a dimmed living room. Its colors glow on the walls around it, and a small remote floats below.">
+  <img src="docs/library.jpg" width="49%" alt="The library with four saved videos. Small labels tell their length and which ones are in 4K, 3D, 180° or 360°.">
+</p>
+
 - **Save** from the YouTube tab, or copy a link in the YouTube app and paste it. Up to 8K, with captions and chapters.
 - **Watch** in a window or in the theater, where you choose the seat, size, distance, height, curve, glow and surroundings. There's a seat for lying down and one for planes. To get there, pinch and hold a video in your library, or pick ReVision Theater from the player's environments. Whenever you've moved, hold the Digital Crown to bring the screen back in front of you. Press it once to leave: the video pauses and waits in the window. If you had closed the theater's remote, open ReVision again to get there.
 - **3D, 180° and 360°** videos play as they were filmed. ReVision works out the format by itself, and you can correct it from the player. Because they're spread all around you, these always come in at least 4K when YouTube has it. Turn the Digital Crown to see more or less of your room.

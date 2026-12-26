@@ -32,7 +32,21 @@ struct MainWindow: View {
         .onChange(of: model.theaterRequest) {
             if !isClosed, let request = model.takeTheaterRequest() { Task { await enterTheater(request) } }
         }
+        .task { await makeWay() }
     }
+
+    /// With the big screen up and its remote closed, opening ReVision from the Home View brings this window. All it could
+    /// show is an empty pane in front of the video, so it hands over to the remote.
+    private func makeWay() async {
+        guard isInTheWay else { return }
+        if model.windows.count < 2 { openWindow(id: SceneID.remote) }
+        while isInTheWay, !isClosed, !Task.isCancelled {
+            dismissWindow(id: SceneID.main)
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+    }
+
+    private var isInTheWay: Bool { model.space == .theater && !model.isLeaving }
 
     /// Swaps this window for the big screen and its remote.
     private func enterTheater(_ request: AppModel.TheaterRequest) async {
