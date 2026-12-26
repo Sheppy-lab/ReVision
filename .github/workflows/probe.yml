@@ -1,8 +1,7 @@
 name: Probe (temporary)
 
 on:
-  push:
-    paths: [.github/probe/**, .github/workflows/probe.yml]
+  workflow_dispatch:
 
 permissions:
   contents: read

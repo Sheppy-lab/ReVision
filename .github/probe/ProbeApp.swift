@@ -19,7 +19,7 @@ struct ProbeApp: App {
     @State private var model = AppModel()
     @State private var bare = Bare()
 
-    var body: some Scene {
+    var body: some SwiftUI.Scene {
         WindowGroup(id: SceneID.main) {
             ProbeWindow(bare: bare).environment(model)
         }
