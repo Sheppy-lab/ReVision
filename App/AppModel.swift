@@ -67,10 +67,10 @@ final class AppModel {
         case ("UIWindowSceneSessionRoleApplication", false):
             stage.closedWindow(name: session.persistentIdentifier)
         case ("UISceneSessionRoleImmersiveSpaceApplication", true):
-            stage.openedSpace()
+            stage.openedSpace(name: session.persistentIdentifier)
         case ("UISceneSessionRoleImmersiveSpaceApplication", false):
-            stage.closedSpace()
-            headphones.turnOff()
+            stage.closedSpace(name: session.persistentIdentifier)
+            if stage.space == .closed { headphones.turnOff() }
         default:
             break  // the system has some of its own
         }

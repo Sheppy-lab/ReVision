@@ -77,6 +77,12 @@ public final class Stage {
     @ObservationIgnored private var going: [Window: Int] = [:]
     /// How many are seeing to it that the space closes.
     @ObservationIgnored private var closers = 0
+    /// Whether the space has been asked for and isn't there yet.
+    @ObservationIgnored private var isOpeningSpace = false
+    /// What visionOS calls the space that has come of that.
+    @ObservationIgnored private var ownSpace: String?
+    /// The spaces of the system's player. It opens one for a 180° or 360° video in the window, and closes it when that goes.
+    @ObservationIgnored private var otherSpaces: Set<String> = []
     /// Whether the viewer wants surroundings. The last ones may still be closing when they do again.
     @ObservationIgnored private var wantsBackdrop = false
     /// The style that visionOS really knows of. It can lag behind `style`.
@@ -139,11 +145,14 @@ public final class Stage {
         if space != .theater { pause() }  // Closing the last window ends the sound too, unless the picture is on the big screen.
     }
 
-    public func openedSpace() {
-        if space == .closed { space = .backdrop }
+    public func openedSpace(name: String) {
+        if isOpeningSpace { ownSpace = name } else { otherSpaces.insert(name) }
     }
 
-    public func closedSpace() {
+    public func closedSpace(name: String) {
+        otherSpaces.remove(name)
+        guard name == ownSpace else { return }
+        ownSpace = nil
         // Whoever leaves goes on watching in the window. The Digital Crown means that they're off to somewhere else.
         if space == .theater, !isLeaving || windows.isEmpty { pause() }
         (space, isLeaving) = (.closed, false)
@@ -261,7 +270,10 @@ public final class Stage {
         style = wantedStyle
         await untilStyleIsKnown()  // The space opens in the one that visionOS knows, whatever it's told in the meantime.
         await sleep(.milliseconds(100))
+        await wait(atMost: 10) { otherSpaces.isEmpty }  // visionOS only has room for one
+        isOpeningSpace = true
         let isOpen = await actions.openSpace()
+        isOpeningSpace = false
         holdStyle()
         styleHolds -= 1
         return isOpen

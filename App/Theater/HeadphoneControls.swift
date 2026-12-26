@@ -21,6 +21,7 @@ final class HeadphoneControls {
     }
 
     func turnOff() {
+        guard !handlers.isEmpty else { return }  // or it would wipe out what the system's player tells about its video
         for (command, target) in handlers { command.removeTarget(target) }
         handlers = []
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil

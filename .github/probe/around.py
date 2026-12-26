@@ -21,10 +21,8 @@ edit("App/AppModel.swift", ("""        followScenes()
 
     /// What a test tells the app to do.
     private func followOrders() {
-        for (order, act) in [
-            ("pause", { [weak self] in self?.playback.pause() }), ("theater", { [weak self] in self?.enterTheater() }),
-        ] as [(String, @MainActor () -> Void)] {
-            Self.orders["revision.\\(order)"] = act
+        Self.orders = ["revision.pause": { [weak self] in self?.playback.pause() }, "revision.theater": { [weak self] in self?.enterTheater() }]
+        for order in Self.orders.keys {
             CFNotificationCenterAddObserver(
                 CFNotificationCenterGetDarwinNotifyCenter(), nil,
                 { _, _, name, _, _ in
@@ -33,7 +31,7 @@ edit("App/AppModel.swift", ("""        followScenes()
                         Logger().notice("SCENE order \\(name, privacy: .public)")
                         AppModel.orders[name]?()
                     }
-                }, "revision.\\(order)" as CFString, nil, .deliverImmediately)
+                }, order as CFString, nil, .deliverImmediately)
         }
     }
     private static var orders: [String: @MainActor () -> Void] = [:]
