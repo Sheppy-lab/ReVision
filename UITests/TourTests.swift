@@ -119,6 +119,15 @@ final class TourTests: XCTestCase {
 
         // Leaving brings the window back, still playing the same video.
         leaveTheater(in: app, picture: "8-4-window")
+
+        // By now the player has hidden its controls. A tap on the picture brings them back for five seconds, and that can be
+        // too short for a test on a busy Mac.
+        for _ in 0..<10 where !card("Sunset", in: app).exists {
+            app.otherElements["Video"].firstMatch.tap()
+            back(in: app).tap()
+            _ = card("Sunset", in: app).waitForExistence(timeout: 15)
+        }
+        XCTAssert(card("Sunset", in: app).exists, "The player's Back button should lead to the library")
     }
 
     /// A video that's all around takes the room's place, and the next ordinary one has to bring it back.
