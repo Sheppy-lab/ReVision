@@ -1,0 +1,45 @@
+name: Build and test
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    name: Companion and core
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - run: brew install ffmpeg
+      # The python3 that comes with Xcode, which is what most Macs have.
+      - run: /usr/bin/python3 -m unittest discover companion/tests
+      - run: swift test --package-path ReVisionCore
+
+  app:
+    name: App (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26, xcode-27]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - run: brew install ffmpeg
+      - name: Start a companion for the app to talk to
+        run: python3 companion/tests/serve_for_tests.py 8733 > companion.log 2>&1 &
+      - name: Build and test
+        run: >
+          set -o pipefail;
+          xcodebuild test
+          -project ReVision.xcodeproj -scheme ReVision
+          -destination 'platform=visionOS Simulator,name=Apple Vision Pro'
+          -derivedDataPath build
+          | tee build.log
+      - name: Say what went wrong
+        if: failure()
+        run: python3 .github/workflows/errors.py build.log
