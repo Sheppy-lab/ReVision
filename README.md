@@ -2,9 +2,9 @@
 
 A viewer for Apple Vision Pro that saves YouTube videos so you can watch them anywhere, with or without a connection.
 
-- **Save** from the YouTube tab, or copy a link in the YouTube app and paste it. Up to 4K, with captions and chapters.
+- **Save** from the YouTube tab, or copy a link in the YouTube app and paste it. Up to 8K, with captions and chapters.
 - **Watch** in a window or in the theater, where you choose the seat, size, distance, height, curve, glow and surroundings. There's a seat for lying down and one for planes.
-- **3D, 180° and 360°** videos play as they were filmed. If ReVision guesses the format wrong, change it from the player.
+- **3D, 180° and 360°** videos play as they were filmed. ReVision works out the format by itself, and you can correct it from the player. Because they're spread all around you, these always come in at least 4K when YouTube has it.
 - **Skip** sponsor reads and other parts automatically, using [SponsorBlock](https://sponsor.ajay.app). This works offline too.
 - **Bring your own** videos in from Files.
 

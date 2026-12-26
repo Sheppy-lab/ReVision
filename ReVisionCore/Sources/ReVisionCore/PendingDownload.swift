@@ -79,6 +79,6 @@ public struct PendingDownload: Codable, Identifiable, Equatable, Sendable {
         return SavedVideo(
             id: id, videoID: link.videoID, title: title, channel: video?.channel, duration: video?.duration,
             byteCount: byteCount, width: media?.width, height: media?.height, chapters: video?.chapters ?? [],
-            skipSegments: video?.segments ?? [], layout: VideoLayout(guessedFromTitle: title), resumeTime: link.startTime ?? 0)
+            skipSegments: video?.segments ?? [], layout: media?.layout ?? VideoLayout(guessedFromTitle: title), resumeTime: link.startTime ?? 0)
     }
 }

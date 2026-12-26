@@ -42,7 +42,7 @@ TOKEN_HEADER = "X-ReVision-Token"
 
 VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
 LANGUAGE = re.compile(r"[a-z]{2,3}")
-HEIGHTS = (720, 1080, 1440, 2160)
+HEIGHTS = (720, 1080, 1440, 2160, 4320)
 
 # A finished video waits this long for the headset to collect it.
 KEEP_READY_SECONDS = 3 * 24 * 60 * 60
@@ -101,6 +101,7 @@ class Job:
     media: Optional[dict] = None
     changed: float = dataclasses.field(default_factory=time.time)
 
+    projection: Optional[str] = None  # yt-dlp's word for how YouTube wrapped a 180° or 360° picture
     process: Optional[subprocess.Popen] = None
     cancelled: threading.Event = dataclasses.field(default_factory=threading.Event)
 
@@ -277,7 +278,9 @@ class Downloader:
     def run(self, job: Job) -> None:
         job.move_to("preparing")
         source = self._download(job)
-        self._convert_if_needed(job, source)
+        layout, unwrap = self._immersive_layout(job, source)
+        self._convert_if_needed(job, source, unwrap)
+        job.media["layout"] = layout
         thumbnail = job.folder / "source.jpg"
         if thumbnail.exists():
             thumbnail.replace(job.thumbnail_path)
@@ -292,6 +295,11 @@ class Downloader:
         # Up to 1080p, H.264 plays everywhere without conversion. Above that YouTube only has AV1 and
         # VP9, and AV1 is the one newer headsets play directly.
         codec = "h264" if job.max_height <= 1080 else "av01"
+        # 180° and 360° videos are spread all around the viewer, so they need 4K to be watchable whatever
+        # was asked for. YouTube wraps some of them around a cube ("mesh"), which would need converting.
+        choices = ["bv*[format_note*=equi][height>=2160]", "bv*[format_note*=mesh][height>=2160]", "bv*[format_note*=equi]", "bv*"]
+        if job.plays_av1:
+            choices.insert(0, "bv*[format_note*=equi][height>=2160][vcodec^=av01]")
         command = [
             self.ytdlp,
             "--ignore-config",  # someone's own yt-dlp settings (cookies, folders) must not leak in
@@ -305,7 +313,7 @@ class Downloader:
             "--print", f"after_move:{self.SAVED_AS}%(filepath)s",
             # The "?" lets through videos that don't state a live status.
             "--match-filters", "live_status!=?is_live & live_status!=?is_upcoming",
-            "--format", "bv*+ba/b",
+            "--format", "/".join([f"{choice}+ba" for choice in choices] + ["b"]),
             # "res" is the shorter side, so this treats vertical videos fairly.
             "--format-sort", f"res:{job.max_height},fps,vcodec:{codec},acodec:aac",
             "--merge-output-format", "mp4/mkv",
@@ -374,12 +382,59 @@ class Downloader:
             ],
             "segments": [],
         }
+        notes = re.split(r"[+,]\s*", info.get("format_note") or "")
+        job.projection = next((kind for kind in ("equi", "mesh") if kind in notes), None)
 
-    # Step 2: ffmpeg, only when the headset couldn't play the file as it is
+    # Step 2: how a 180° or 360° picture is packed
 
-    def _convert_if_needed(self, job: Job, source: Path) -> None:
+    def _immersive_layout(self, job: Job, source: Path) -> tuple:
+        """Returns the layout in the headset's own terms, and the ffmpeg filter that gets it there if one's needed.
+
+        YouTube says when a video is immersive, but not whether it's 180° or 360°, or 3D. The picture gives it away.
+        """
+        if job.projection is None:
+            return None, None  # an ordinary video, or one whose uploader never told YouTube
         probe = self._probe(source)
-        arguments = conversion(probe, plays_av1=job.plays_av1)
+        video = first_stream(probe, "video") or {}
+        width, height = video.get("width") or 3840, video.get("height") or 2160
+        duration = float(probe["format"].get("duration") or 0)
+
+        def stills(filters: str) -> list:
+            return [
+                self._still(source, duration * moment, filters) for moment in (0.15, 0.3, 0.45, 0.6, 0.75)
+            ]  # fmt: skip
+
+        small = [Still(pixels, 64) for pixels in stills("scale=64:64") if len(pixels) == 64 * 64]
+        side_by_side = typical([still.halves_alike() for still in small]) > 0.6
+        top_bottom = typical([still.turned().halves_alike() for still in small]) > 0.6
+
+        if job.projection == "mesh":
+            # A cube's six faces lie three across and two down. In 3D there's one such sheet per eye, side by
+            # side, each turned a quarter anticlockwise, so an edge between faces runs down the middle of each half.
+            if not side_by_side:
+                size = min(width * 4 // 3 // 4 * 4, 7680)
+                return {"eyes": "mono", "shape": "sphere360"}, f"v360=eac:e:w={size}:h={size // 2}"
+            strips = [Still(pixels, 4) for pixels in stills(f"crop=4:ih:{width // 4 - 2}:0:exact=1") if pixels]
+            if typical([strip.edge() for strip in strips]) > 2.5:
+                size = min(height * 4 // 3 // 4 * 4, 4320)
+                # Turning the whole frame back also moves the left eye's sheet to the top.
+                unwrap = f"transpose=clock,v360=eac:e:in_stereo=tb:out_stereo=tb:w={size}:h={size // 2}"
+                return {"eyes": "topBottom", "shape": "sphere360"}, unwrap
+        if side_by_side:
+            return {"eyes": "sideBySide", "shape": "dome180"}, None
+        return {"eyes": "topBottom" if top_bottom else "mono", "shape": "sphere360"}, None
+
+    def _still(self, source: Path, time: float, filters: str) -> bytes:
+        """One frame's brightness, a byte per pixel."""
+        command = [self.ffmpeg, "-v", "error", "-ss", f"{time:.2f}", "-i", str(source), "-frames:v", "1"]
+        command += ["-vf", f"format=gray,{filters}", "-f", "rawvideo", "-pix_fmt", "gray", "-"]
+        return subprocess.run(command, capture_output=True, env=tool_environment()).stdout
+
+    # Step 3: ffmpeg, only when the headset couldn't play the file as it is
+
+    def _convert_if_needed(self, job: Job, source: Path, unwrap: Optional[str]) -> None:
+        probe = self._probe(source)
+        arguments = conversion(probe, plays_av1=job.plays_av1, unwrap=unwrap)
         if arguments is None:
             source.replace(job.media_path)
         else:
@@ -421,7 +476,7 @@ class Downloader:
             raise DownloadFailed("The downloaded file can't be read. Try again.")
         return json.loads(result.stdout)
 
-    # Step 3: which parts are sponsor reads
+    # Step 4: which parts are sponsor reads
 
     def _sponsor_segments(self, video_id: str) -> list:
         """Looks the video up on SponsorBlock, the crowd-sourced list Vanced used.
@@ -474,15 +529,56 @@ def first_stream(probe: dict, kind: str) -> Optional[dict]:
     return next((stream for stream in probe["streams"] if stream.get("codec_type") == kind), None)
 
 
-def conversion(probe: dict, plays_av1: bool) -> Optional[list]:
-    """The ffmpeg arguments that make a file playable on Vision Pro, or None if it already is."""
+class Still:
+    """A frame's brightness, for working out how it's packed."""
+
+    def __init__(self, pixels: bytes, width: int):
+        self.rows = [pixels[start : start + width] for start in range(0, len(pixels) - width + 1, width)]
+
+    def turned(self) -> "Still":
+        still = Still(b"", 1)
+        still.rows = list(zip(*self.rows))
+        return still
+
+    def halves_alike(self) -> float:
+        """How closely the right half repeats the left, up to 1. In 3D the halves are nearly the same picture."""
+        middle = len(self.rows[0]) // 2
+        product = left_square = right_square = 0.0
+        for row in self.rows:
+            left, right = row[:middle], row[middle : middle * 2]
+            # Every landscape has sky above ground. Leaving out each row's average looks past that.
+            left_mean, right_mean = sum(left) / middle, sum(right) / middle
+            for a, b in zip(left, right):
+                product += (a - left_mean) * (b - right_mean)
+                left_square += (a - left_mean) ** 2
+                right_square += (b - right_mean) ** 2
+        # Nearly blank frames, such as a fade from black, say nothing either way.
+        blank = len(self.rows) * middle * 4
+        return product / (left_square * right_square) ** 0.5 if min(left_square, right_square) > blank else 0.0
+
+    def edge(self) -> float:
+        """How many times bigger the step across the middle of a four-pixel strip is than the steps beside it."""
+        across = sum(abs(row[1] - row[2]) for row in self.rows)
+        beside = sum(abs(row[0] - row[1]) + abs(row[2] - row[3]) for row in self.rows) / 2
+        return across / (beside + len(self.rows))
+
+
+def typical(values: list) -> float:
+    return sorted(values)[len(values) // 2] if values else 0.0
+
+
+def conversion(probe: dict, plays_av1: bool, unwrap: Optional[str] = None) -> Optional[list]:
+    """The ffmpeg arguments that make a file playable on Vision Pro, or None if it already is.
+
+    `unwrap` is a filter to run the picture through, which means encoding it again whatever it is.
+    """
     video, audio = first_stream(probe, "video"), first_stream(probe, "audio")
     if video is None:
         return None
 
     codec = video.get("codec_name")
     ten_bit = "10" in (video.get("pix_fmt") or "")
-    copy_picture = (
+    copy_picture = unwrap is None and (
         (codec == "h264" and not ten_bit)
         or codec == "hevc"
         or (codec == "av1" and plays_av1)
@@ -500,6 +596,7 @@ def conversion(probe: dict, plays_av1: bool) -> Optional[list]:
         if codec == "hevc":
             arguments += ["-tag:v", "hvc1"]
     else:
+        arguments += ["-vf", unwrap] if unwrap else []
         arguments += hevc_encoding(probe, video, ten_bit)
     arguments += ["-c:a", "copy"] if copy_sound else ["-c:a", "aac", "-b:a", "192k"]
     return arguments

@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Stands in for yt-dlp in tests: same flags and output, no network. The video ID picks what happens."""
+"""Stands in for yt-dlp in tests: same flags and output, no network. The video ID picks what happens.
+
+If FAKE_CATALOG names the catalog.json that demo_videos.py writes, the videos in it can be "downloaded" too.
+"""
 
 import json
 import os
@@ -15,6 +18,8 @@ if "--version" in sys.argv:
 
 folder = Path(sys.argv[sys.argv.index("--paths") + 1])
 video_id = sys.argv[-1][-11:]
+catalog = json.loads(Path(os.environ["FAKE_CATALOG"]).read_text()) if "FAKE_CATALOG" in os.environ else {}
+known = catalog.get(video_id, {})
 
 
 def progress(filename, done, total, status="downloading"):
@@ -29,14 +34,19 @@ if video_id == "livestream_":
     print("[download] A live stream does not pass filter (live_status!=?is_live), skipping ..", flush=True)
     sys.exit(0)
 
+duration = known.get("duration", 2)
 (folder / "source.info.json").write_text(
     json.dumps(
         {
-            "title": os.environ.get("FAKE_TITLE", "A test video"),
-            "channel": os.environ.get("FAKE_CHANNEL", "Test Channel"),
-            "duration": float(os.environ.get("FAKE_DURATION", 2)),
+            "title": known.get("title", "A test video"),
+            "channel": known.get("channel", "Test Channel"),
+            "format_note": known.get("format_note"),
+            "duration": duration,
             "upload_date": "20260214",
-            "chapters": [{"start_time": 0, "end_time": 1, "title": "One"}, {"start_time": 1, "end_time": 2, "title": "Two"}],
+            "chapters": [
+                {"start_time": 0, "end_time": duration / 2, "title": "One"},
+                {"start_time": duration / 2, "end_time": duration, "title": "Two"},
+            ],
         }
     )
 )
@@ -47,10 +57,9 @@ for step in range(4 if video_id != "neverending" else 100_000):
 progress("picture", 400, 400, "finished")
 progress("sound", 50, 50, "finished")
 
-prepared = os.environ.get("FAKE_MEDIA")
-if prepared:
+if known:
     path = folder / "source.mp4"
-    shutil.copy(prepared, path)
+    shutil.copy(known["media"], path)
 else:
     needs_conversion = video_id == "needsconvrt"
     path = folder / ("source.webm" if needs_conversion else "source.mp4")
@@ -58,8 +67,5 @@ else:
     picture = ["-f", "lavfi", "-i", "testsrc2=size=320x180:rate=30:duration=2"]
     sound = ["-f", "lavfi", "-i", "sine=duration=2"]
     subprocess.run(["ffmpeg", "-v", "error", "-y", *picture, *sound, *codecs, "-pix_fmt", "yuv420p", str(path)], check=True)
-if os.environ.get("FAKE_THUMBNAIL"):
-    shutil.copy(os.environ["FAKE_THUMBNAIL"], folder / "source.jpg")
-else:
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(path), "-frames:v", "1", str(folder / "source.jpg")], check=True)
+subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(path), "-frames:v", "1", str(folder / "source.jpg")], check=True)
 print(f"REVISION-FILE {path}", flush=True)

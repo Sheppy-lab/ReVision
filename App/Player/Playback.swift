@@ -114,6 +114,12 @@ final class Playback {
         Task { await load(item, at: time) }
     }
 
+    /// The window's own controls can switch captions too, so the remote asks how they were left.
+    func noticeCaptions() async {
+        guard let current = player.currentItem, let group = try? await current.asset.loadMediaSelectionGroup(for: .legible) else { return }
+        showsCaptions = current.currentMediaSelection.selectedMediaOption(in: group) != nil
+    }
+
     func saveProgress() {
         guard let item else { return }
         lastSaved = time

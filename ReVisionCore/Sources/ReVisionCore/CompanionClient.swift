@@ -10,6 +10,7 @@ public enum VideoQuality: Int, Codable, CaseIterable, Sendable {
     case p1080 = 1080
     case p1440 = 1440
     case p2160 = 2160
+    case p4320 = 4320
 }
 
 /// A download as the Mac describes it.
@@ -30,6 +31,8 @@ public struct CompanionJob: Codable, Equatable, Sendable {
         public var bytes: Int64
         public var width: Int?
         public var height: Int?
+        /// How a 180° or 360° picture is packed, or nil if YouTube didn't say it's one.
+        public var layout: VideoLayout?
     }
 
     public var id: String

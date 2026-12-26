@@ -70,6 +70,7 @@ extension VideoQuality {
         case .p1080: "1080p"
         case .p1440: "1440p"
         case .p2160: "4K"
+        case .p4320: "8K"
         }
     }
 }

@@ -219,6 +219,14 @@ private struct VideoCard: View {
             .hoverEffect()
     }
 
+    private var sharpness: String? {
+        switch min(item.width ?? 0, item.height ?? 0) {
+        case 4000...: "8K"
+        case 2000...: "4K"
+        default: nil
+        }
+    }
+
     private var badges: [String] {
         let shape: String? =
             switch item.layout.shape {
@@ -229,7 +237,7 @@ private struct VideoCard: View {
         return [
             item.layout.eyes == .mono ? nil : "3D",
             shape,
-            (item.height ?? 0) >= 2160 ? "4K" : nil,
+            sharpness,
             item.duration.map(clock),
         ].compactMap(\.self)
     }

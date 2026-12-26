@@ -37,6 +37,17 @@ struct PendingDownloadTests {
         #expect(item.skipSegments == [SkipSegment(start: 1, end: 9, category: .sponsor)])
     }
 
+    @Test func whatTheMacSawBeatsTheTitle() throws {
+        var download = PendingDownload(link: YouTubeLink(videoID: "dQw4w9WgXcQ")!, quality: .p4320)
+        download.update(
+            from: try job(
+                #"""
+                {"id":"a1","state":"ready","video":{"title":"Reef VR180","chapters":[],"segments":[]},
+                "media":{"bytes":1000,"width":4320,"height":4320,"layout":{"eyes":"topBottom","shape":"sphere360"}}}
+                """#))
+        #expect(download.savedVideo(byteCount: 1000).layout == VideoLayout(eyes: .topBottom, shape: .sphere360))
+    }
+
     @Test func survivesBeingSaved() throws {
         var download = PendingDownload(link: YouTubeLink(videoID: "dQw4w9WgXcQ")!, quality: .p2160)
         download.update(from: try job(#"{"id":"a1","state":"converting","progress":0.1}"#))
