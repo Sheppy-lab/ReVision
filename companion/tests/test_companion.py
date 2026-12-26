@@ -1,0 +1,289 @@
+"""Run with: python3 -m unittest discover companion/tests   (needs ffmpeg)"""
+
+import hashlib
+import http.client
+import json
+import shutil
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+
+HERE = Path(__file__).parent
+sys.path.insert(0, str(HERE.parent))
+import revision_companion as companion  # noqa: E402
+
+companion.log = lambda message: None
+
+
+class CompanionTestCase(unittest.TestCase):
+    """Starts a real server, backed by the stand-in yt-dlp, on a free port."""
+
+    def setUp(self):
+        self.folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.folder, ignore_errors=True)
+        self.start()
+        self.token = None
+
+    def start(self):
+        downloader = companion.Downloader(ytdlp=str(HERE / "fake_ytdlp.py"), sponsorblock="http://127.0.0.1:9")
+        self.jobs = companion.JobQueue(self.folder / "jobs", downloader)
+        self.pairing = companion.Pairing(self.folder / "devices.json", code="123456", delay=0)
+        self.server = companion.CompanionServer(("127.0.0.1", 0), "Test Mac", self.jobs, self.pairing)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.stop, self.server, self.jobs)
+
+    @staticmethod
+    def stop(server, jobs):
+        jobs.stop_all()
+        server.shutdown()
+        server.server_close()
+
+    def request(self, method, path, body=None, headers=None):
+        connection = http.client.HTTPConnection("127.0.0.1", self.server.server_address[1], timeout=20)
+        headers = dict(headers or {})
+        if self.token:
+            headers.setdefault("X-ReVision-Token", self.token)
+        if body is not None:
+            headers.setdefault("Content-Type", "application/json")
+        connection.request(method, path, json.dumps(body) if body is not None else None, headers)
+        reply = connection.getresponse()
+        data = reply.read()
+        connection.close()
+        return reply, data
+
+    def json(self, *arguments, **options):
+        reply, data = self.request(*arguments, **options)
+        return reply.status, json.loads(data)
+
+    def pair(self):
+        self.token = self.json("POST", "/v1/pair", {"code": "123 456", "device": "Test headset"})[1]["token"]
+
+    def finish(self, job_id, wanted="ready"):
+        deadline = time.time() + 30
+        while time.time() < deadline:
+            _, job = self.json("GET", f"/v1/jobs/{job_id}")
+            if job["state"] in ("ready", "failed"):
+                self.assertEqual(job["state"], wanted, job["error"])
+                return job
+            time.sleep(0.05)
+        self.fail("the job never finished")
+
+    def create(self, video_id="ordinaryvid", **options):
+        status, job = self.json("POST", "/v1/jobs", {"video_id": video_id, **options})
+        self.assertEqual(status, 201)
+        return job
+
+
+class PairingTests(CompanionTestCase):
+    def test_everything_but_hello_needs_pairing(self):
+        self.assertEqual(self.json("GET", "/v1/hello"), (200, {"version": 1, "name": "Test Mac"}))
+        self.assertEqual(self.json("GET", "/v1/jobs/abc")[0], 401)
+        self.assertEqual(self.json("POST", "/v1/jobs", {"video_id": "ordinaryvid"})[0], 401)
+        self.token = "made-up"
+        self.assertEqual(self.json("GET", "/v1/jobs/abc")[0], 401)
+
+    def test_pairing_survives_a_restart(self):
+        self.pair()
+        self.start()
+        self.assertEqual(self.json("GET", "/v1/jobs/abc")[0], 404)
+        self.assertNotIn(self.token, (self.folder / "devices.json").read_text())
+
+    def test_guessing_gets_a_new_code(self):
+        for _ in range(5):
+            self.assertEqual(self.json("POST", "/v1/pair", {"code": "000000"})[0], 403)
+        self.assertNotEqual(self.pairing.code, "123456")
+        self.assertEqual(self.json("POST", "/v1/pair", {"code": "123456"})[0], 403)
+
+    def test_web_pages_cannot_post(self):
+        headers = {"Content-Type": "text/plain"}
+        self.assertEqual(self.json("POST", "/v1/pair", {"code": "123456"}, headers)[0], 400)
+
+
+class DownloadTests(CompanionTestCase):
+    def setUp(self):
+        super().setUp()
+        self.pair()
+
+    def test_a_video_arrives_whole(self):
+        job = self.finish(self.create(captions="en")["id"])
+        self.assertEqual(job["video"]["title"], "A test video")
+        self.assertEqual([chapter["title"] for chapter in job["video"]["chapters"]], ["One", "Two"])
+        self.assertEqual((job["media"]["width"], job["media"]["height"], job["media"]["codec"]), (320, 180, "h264"))
+
+        reply, media = self.request("GET", f"/v1/jobs/{job['id']}/media")
+        self.assertEqual((reply.status, len(media)), (200, job["media"]["bytes"]))
+        self.assertEqual(self.request("GET", f"/v1/jobs/{job['id']}/thumbnail")[1][:2], b"\xff\xd8")
+
+        self.assertEqual(self.json("DELETE", f"/v1/jobs/{job['id']}")[0], 200)
+        self.assertEqual(self.json("GET", f"/v1/jobs/{job['id']}")[0], 404)
+        self.assertEqual(list((self.folder / "jobs").iterdir()), [])
+
+    def test_an_interrupted_copy_resumes(self):
+        job = self.finish(self.create()["id"])
+        path = f"/v1/jobs/{job['id']}/media"
+        whole, media = self.request("GET", path)
+        tag, size = whole.headers["ETag"], len(media)
+
+        reply, rest = self.request("GET", path, headers={"Range": "bytes=1000-", "If-Range": tag})
+        self.assertEqual((reply.status, reply.headers["Content-Range"]), (206, f"bytes 1000-{size - 1}/{size}"))
+        self.assertEqual(rest, media[1000:])
+        self.assertEqual(self.request("GET", path, headers={"Range": "bytes=5-9"})[1], media[5:10])
+        self.assertEqual(self.request("GET", path, headers={"Range": "bytes=-7"})[1], media[-7:])
+        self.assertEqual(self.request("GET", path, headers={"Range": f"bytes={size}-"})[0].status, 416)
+        # A changed file has to be sent again from the start.
+        reply, again = self.request("GET", path, headers={"Range": "bytes=1000-", "If-Range": '"old"'})
+        self.assertEqual((reply.status, again), (200, media))
+
+    def test_what_the_headset_cannot_play_is_converted(self):
+        job = self.finish(self.create("needsconvrt")["id"])
+        self.assertEqual(job["media"]["codec"], "hevc")
+        probe = self.jobs.downloader._probe(self.jobs.get(job["id"]).media_path)
+        self.assertEqual(companion.first_stream(probe, "video")["codec_tag_string"], "hvc1")
+        self.assertEqual(companion.first_stream(probe, "audio")["codec_name"], "aac")
+
+    def test_asking_twice_downloads_once(self):
+        first = self.create()
+        self.assertEqual(self.create()["id"], first["id"])
+        self.assertNotEqual(self.create(max_height=720)["id"], first["id"])
+
+    def test_failures_say_why(self):
+        job = self.finish(self.create("unavailable")["id"], "failed")
+        self.assertEqual(job["error"], "Video unavailable. This video is private")
+        job = self.finish(self.create("livestream_")["id"], "failed")
+        self.assertIn("Live streams", job["error"])
+        # A failed job doesn't block trying again.
+        self.assertNotEqual(self.create("livestream_")["id"], job["id"])
+
+    def test_cancelling_stops_the_download(self):
+        job_id = self.create("neverending")["id"]
+        job = self.jobs.get(job_id)
+        while job.state != "downloading":
+            time.sleep(0.02)
+        process = job.process
+        self.json("DELETE", f"/v1/jobs/{job_id}")
+        process.wait(timeout=5)
+        self.assertFalse(job.folder.exists())
+        self.finish(self.create()["id"])  # and the queue moves on
+
+    def test_only_finished_videos_survive_a_restart(self):
+        ready = self.finish(self.create()["id"])
+        running = self.create("neverending")
+        while self.jobs.get(running["id"]).state != "downloading":
+            time.sleep(0.02)
+        self.jobs.stop_all()
+        self.start()
+        self.assertEqual(self.json("GET", f"/v1/jobs/{ready['id']}")[1], ready)
+        self.assertEqual(self.json("GET", f"/v1/jobs/{running['id']}")[0], 404)
+
+    def test_bad_requests_are_refused(self):
+        for body in (
+            {"video_id": "../../etc/x"},
+            {"video_id": "--exec=evil"},
+            {"video_id": 5},
+            {"video_id": "ordinaryvid", "max_height": 1},
+            {"video_id": "ordinaryvid", "captions": "en,--exec"},
+        ):
+            with self.subTest(body=body):
+                status, reply = self.json("POST", "/v1/jobs", body)
+                self.assertEqual((status, reply["error"]), (400, "bad_request"))
+
+
+class SponsorBlockTests(unittest.TestCase):
+    def lookup(self, status, reply):
+        class Service(BaseHTTPRequestHandler):
+            def do_GET(self):
+                Service.path = self.path
+                self.send_response(status)
+                self.end_headers()
+                self.wfile.write(json.dumps(reply).encode())
+
+            def log_message(self, *_):
+                pass
+
+        server = HTTPServer(("127.0.0.1", 0), Service)
+        threading.Thread(target=server.handle_request, daemon=True).start()
+        self.addCleanup(server.server_close)
+        downloader = companion.Downloader(sponsorblock=f"http://127.0.0.1:{server.server_address[1]}")
+        return downloader._sponsor_segments("ordinaryvid"), Service.path
+
+    def test_only_this_video_and_only_a_hash_prefix(self):
+        segment = {"segment": [10.5, 42.0], "category": "sponsor"}
+        reply = [
+            {"videoID": "someoneelse", "segments": [{"segment": [0, 1], "category": "intro"}]},
+            {"videoID": "ordinaryvid", "segments": [segment]},
+        ]
+        segments, path = self.lookup(200, reply)
+        self.assertEqual(segments, [{"start": 10.5, "end": 42.0, "category": "sponsor"}])
+        prefix = hashlib.sha256(b"ordinaryvid").hexdigest()[:4]
+        self.assertTrue(path.startswith(f"/api/skipSegments/{prefix}?"))
+        self.assertNotIn("ordinaryvid", path)
+
+    def test_no_answer_means_no_segments(self):
+        self.assertEqual(self.lookup(404, [])[0], [])
+        self.assertEqual(self.lookup(200, {"unexpected": 1})[0], [])
+
+
+class DecisionTests(unittest.TestCase):
+    @staticmethod
+    def probe(codec, audio="aac", container="mov,mp4,m4a", **video):
+        streams = [{"codec_type": "video", "codec_name": codec, "pix_fmt": "yuv420p", **video}]
+        if audio:
+            streams.append({"codec_type": "audio", "codec_name": audio})
+        return {"streams": streams, "format": {"format_name": container, "bit_rate": "8000000"}}
+
+    def test_playable_files_are_left_alone(self):
+        for probe, av1 in (
+            (self.probe("h264"), False),
+            (self.probe("h264", audio=None), False),
+            (self.probe("hevc", codec_tag_string="hvc1"), False),
+            (self.probe("av1"), True),
+        ):
+            self.assertIsNone(companion.conversion(probe, plays_av1=av1))
+
+    def test_the_smallest_fix_is_used(self):
+        remux = companion.conversion(self.probe("h264", container="matroska,webm"), plays_av1=False)
+        self.assertIn("copy", remux)
+        self.assertNotIn("-b:v", remux)
+        retag = companion.conversion(self.probe("hevc", codec_tag_string="hev1"), plays_av1=False)
+        self.assertEqual(retag[retag.index("-tag:v") + 1], "hvc1")
+        sound_only = companion.conversion(self.probe("h264", audio="opus"), plays_av1=False)
+        self.assertEqual(sound_only[sound_only.index("-c:a") + 1], "aac")
+        self.assertEqual(sound_only[sound_only.index("-c:v") + 1], "copy")
+
+    def test_new_codecs_become_hevc(self):
+        arguments = companion.conversion(self.probe("av1", avg_frame_rate="60000/1001"), plays_av1=False)
+        self.assertEqual(arguments[arguments.index("-b:v") + 1], "10000000")
+        self.assertEqual(arguments[arguments.index("-g") + 1], "120")
+
+    def test_hdr_stays_hdr(self):
+        hdr = {"pix_fmt": "yuv420p10le", "color_transfer": "smpte2084", "color_primaries": "bt2020", "color_space": "bt2020nc"}
+        arguments = companion.conversion(self.probe("vp9", **hdr), plays_av1=False)
+        self.assertEqual(arguments[arguments.index("-profile:v") + 1], "main10")
+        self.assertEqual(arguments[arguments.index("-color_trc") + 1], "smpte2084")
+
+    def test_errors_are_readable(self):
+        for raw, wanted in (
+            ("ERROR: [youtube] dQw4w9WgXcQ: Private video. Sign in if you've been granted access", "Private video. Sign in if you've been granted access"),
+            ("ERROR: [youtube] dQw4w9WgXcQ: Sign in to confirm you’re not a bot. Use --cookies", "YouTube wants proof"),
+            ("ERROR: [youtube] dQw4w9WgXcQ: This video is DRM protected", "copy-protected"),
+            ("ERROR: unable to download video data: HTTP Error 403: Forbidden", "brew upgrade yt-dlp"),
+        ):
+            self.assertIn(wanted, companion.explain([raw]))
+
+    def test_progress_never_goes_backwards(self):
+        job = companion.Job(id="1", folder=Path("."), video_id="ordinaryvid")
+        for value, wanted in ((0.4, 0.4), (0.3, 0.4), (1.7, 1.0)):
+            job.advance(value)
+            self.assertEqual(job.progress, wanted)
+
+    def test_version_dates(self):
+        self.assertIsNone(companion.age_in_days("nightly"))
+        self.assertGreaterEqual(companion.age_in_days("2020.01.01"), 365)
+
+
+if __name__ == "__main__":
+    unittest.main()
