@@ -313,6 +313,8 @@ jobs:
   eyes:
     name: Where the viewer is (${{ matrix.runner }})
     if: contains(inputs.parts, 'eyes')
+    env:
+      DEVELOPER_DIR: ${{ matrix.runner == 'macos-15' && '/Applications/Xcode_26.3.app/Contents/Developer' || '/Applications/Xcode.app/Contents/Developer' }}
     strategy:
       fail-fast: false
       matrix:
@@ -357,6 +359,109 @@ jobs:
             perl -e 'alarm 200; exec @ARGV' xcrun simctl launch --console-pty "$DEVICE" com.sheppylab.ReVision eyes $number 2>&1 | grep -E "eyes|---|picture|atal|rror|done" | cut -c1-400 || true
             xcrun simctl terminate "$DEVICE" com.sheppylab.ReVision 2>/dev/null || true
           done
+
+  full:
+    name: The whole app job (${{ matrix.runner }})
+    if: contains(inputs.parts, 'full')
+    env:
+      DEVELOPER_DIR: ${{ matrix.runner == 'macos-15' && '/Applications/Xcode_26.3.app/Contents/Developer' || '/Applications/Xcode.app/Contents/Developer' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(inputs.runners) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - run: brew install ffmpeg
+      - name: Start a companion for the app to talk to
+        run: |
+          python3 companion/tests/demo_videos.py demo &  # done long before the app is built
+          # A headset reaches the Mac over the network, where other rules apply than within the Mac.
+          FAKE_CATALOG=$PWD/demo/catalog.json python3 companion/tests/serve_for_tests.py 8733 "$(scutil --get LocalHostName).local" > companion.log 2>&1 &
+          python3 .github/screenshots.py screenshots > /dev/null 2>&1 &
+      # The first time an app looks around the local network, macOS asks about it on the Mac's own screen. Until someone
+      # answers, the app doesn't find the companion.
+      - name: Answer for whoever sits at the Mac
+        run: |
+          osascript <<'END' > answers.log 2>&1 &
+          repeat
+            try
+              tell application "System Events" to tell process "UserNotificationCenter"
+                repeat with question in windows
+                  if exists button "Allow" of question then
+                    log (value of static text 1 of question as text)
+                    click button "Allow" of question
+                  end if
+                end repeat
+              end tell
+            end try
+            delay 5
+          end repeat
+          END
+      # Now and then a fresh Mac has no simulators yet.
+      - name: Find a simulator
+        run: |
+          device=$(xcrun simctl list devices available | grep -E '^ +Apple Vision Pro' | tail -1 | grep -oE '[0-9A-F]{8}-[0-9A-F-]{27}' || true)
+          [ -n "$device" ] || device=$(xcrun simctl create 'Apple Vision Pro' 'Apple Vision Pro')
+          echo "DEVICE=$device" >> "$GITHUB_ENV"
+      - name: Build
+        id: build
+        run: >
+          xcodebuild build-for-testing
+          -project ReVision.xcodeproj -scheme ReVision
+          -destination "platform=visionOS Simulator,id=$DEVICE"
+          -derivedDataPath build
+      # Not any sooner: starting up keeps the whole Mac busy, and building next to that takes ten times as long.
+      - name: Start the simulator
+        run: |
+          xcrun simctl bootstatus "$DEVICE" -b
+          # In visionOS 27's simulator these crash and start over all through a UI test, which takes up half the Mac.
+          for service in managedappdistributiond dt.AutomationModeUI; do
+            xcrun simctl spawn "$DEVICE" launchctl bootout "system/com.apple.$service" || true
+          done
+      - name: Test the parts
+        run: >
+          xcodebuild test-without-building -only-testing:ReVisionTests
+          -project ReVision.xcodeproj -scheme ReVision
+          -destination "platform=visionOS Simulator,id=$DEVICE"
+          -derivedDataPath build
+      - name: Walk through the app
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env:
+          TEST_RUNNER_EXPECTS_PICTURES: 1
+        run: |
+          # Shows what keeps the Mac busy, for when this is too slow to finish.
+          while sleep 60; do date +%T; uptime; ps -Aceo pcpu,rss,comm -r | head -9; done > busy.log &
+          xcodebuild test-without-building -only-testing:ReVisionUITests \
+            -project ReVision.xcodeproj -scheme ReVision \
+            -destination "platform=visionOS Simulator,id=$DEVICE" \
+            -derivedDataPath build \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 2400
+      - name: Print small copies of the screenshots
+        if: always()
+        run: |
+          cat companion.log busy.log
+          shopt -s nullglob
+          for text in screenshots/*.txt; do echo "TEXT $(basename "$text" .txt)"; cat "$text"; done
+          for picture in screenshots/*.png; do
+            sips --resampleHeightWidthMax 900 -s format jpeg -s formatOptions 45 "$picture" --out small.jpg > /dev/null
+            echo "PICTURE $(basename "$picture" .png)"
+            base64 -b 4000 -i small.jpg
+            echo "END PICTURE"
+          done
+          for name in 4-library 6-2-theater 8-2-Stars 8-3-Dusk; do
+            sips --resampleHeightWidthMax 1600 -s format jpeg -s formatOptions 70 "screenshots/$name.png" --out large.jpg > /dev/null || continue
+            echo "PICTURE large-$name"
+            base64 -b 4000 -i large.jpg
+            echo "END PICTURE"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: probe-screenshots-${{ matrix.runner }}
+          path: screenshots
+          if-no-files-found: ignore
 
   what:
     name: What this Mac has (${{ matrix.runner }})
