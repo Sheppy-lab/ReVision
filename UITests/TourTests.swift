@@ -39,7 +39,8 @@ final class TourTests: XCTestCase {
         UIPasteboard.general.strings = ["sunsetdemo1", "auroraedemo", "reefdemo180", "desertde360"].map { "Look at this! https://youtu.be/\($0)" }
         app.buttons["Paste"].firstMatch.tap()
         picture("3-saving", after: 1)
-        for title in Self.titles { XCTAssert(card(title, in: app).waitForExistence(timeout: Self.patience), title) }
+        // The system copies them in the background, and on a busy Mac that has to wait until nothing else wants to run.
+        for title in Self.titles { XCTAssert(card(title, in: app).waitForExistence(timeout: Self.patience * 3), title) }
         picture("4-library", describing: app)
     }
 

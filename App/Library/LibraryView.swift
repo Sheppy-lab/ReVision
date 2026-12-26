@@ -205,6 +205,8 @@ private struct VideoCard: View {
             }
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(spokenName)
+        .accessibilityValue(item.watchedFraction.map { "\($0.formatted(.percent.precision(.fractionLength(0)))) watched" } ?? "")
         .contextMenu {
             Button("Watch in the theater", systemImage: "theatermasks") { model.play(item, inTheater: true) }
             Button("Play from the start", systemImage: "arrow.counterclockwise") { model.play(item, fromStart: true) }
@@ -230,7 +232,7 @@ private struct VideoCard: View {
             }
             .overlay(alignment: .bottomTrailing) {
                 HStack(spacing: 6) {
-                    ForEach(badges, id: \.self) { badge in
+                    ForEach(features + [item.duration.map(clock)].compactMap(\.self), id: \.self) { badge in
                         Text(badge)
                             .font(.caption.weight(.semibold))
                             .monospacedDigit()
@@ -259,18 +261,22 @@ private struct VideoCard: View {
         }
     }
 
-    private var badges: [String] {
+    /// What sets it apart from an ordinary video.
+    private var features: [String] {
         let shape: String? =
             switch item.layout.shape {
             case .screen: nil
             case .dome180: "180°"
             case .sphere360: "360°"
             }
-        return [
-            item.layout.eyes == .mono ? nil : "3D",
-            shape,
-            sharpness,
-            item.duration.map(clock),
-        ].compactMap(\.self)
+        return [item.layout.eyes == .mono ? nil : "3D", shape, sharpness].compactMap(\.self)
+    }
+
+    /// What VoiceOver calls it. Left to itself, visionOS 26 leaves out the badges, and visionOS 27 starts with them.
+    private var spokenName: String {
+        let length = item.duration.map {
+            Duration.seconds($0).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide))
+        }
+        return ([item.title, item.channel, length].compactMap(\.self) + features).joined(separator: ", ")
     }
 }

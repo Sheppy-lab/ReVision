@@ -272,6 +272,15 @@ class DownloadTests(CompanionTestCase):
         self.assertEqual(self.json("GET", f"/v1/jobs/{job['id']}")[0], 404)
         self.assertEqual(list((self.folder / "jobs").iterdir()), [])
 
+    def test_it_tells_when_the_headset_fetches_a_video(self):
+        job = self.finish(self.create()["id"])
+        said = []
+        with mock.patch.object(companion, "log", said.append):
+            self.request("HEAD", f"/v1/jobs/{job['id']}/media")
+            self.request("GET", f"/v1/jobs/{job['id']}/media")
+            self.request("DELETE", f"/v1/jobs/{job['id']}")
+        self.assertEqual([line for line in said if "Ready" not in line], ["Sending    A test video", "Removed    A test video"])
+
     def test_an_interrupted_copy_resumes(self):
         job = self.finish(self.create()["id"])
         path = f"/v1/jobs/{job['id']}/media"

@@ -206,6 +206,8 @@ class JobQueue:
             job = self.jobs.pop(job_id, None)
         if job is None:
             return False
+        if job.state == "ready":
+            log(f"Removed    {job.video['title']}")
         job.cancelled.set()
         stop(job.process)
         shutil.rmtree(job.folder, ignore_errors=True)
@@ -797,6 +799,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.server.jobs.remove(job.id)
                 return self._send_json({})
             if action == ("GET", "media") and job.state == "ready":
+                if self.command == "GET":
+                    log(f"Sending    {job.video['title']}")
                 with awake():
                     return self._send_file(job.media_path, "video/mp4")
             if action == ("GET", "thumbnail") and job.thumbnail_path.exists():
