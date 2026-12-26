@@ -159,18 +159,19 @@ struct StageTests {
         #expect(headset.whatIsOpen == ["main"] && headset.isPlaying && headset.problems.isEmpty, "\(headset)")
     }
 
-    @Test(arguments: [false, true]) func theSpaceClosesEvenIfVisionOSNeverAnswers(isDeaf: Bool) async {
-        let headset = PretendHeadset()
+    /// Whoever picks surroundings in the meantime still gets them.
+    @Test(arguments: [false, true], [0.5, 6]) func theSpaceClosesEvenIfVisionOSNeverAnswers(isDeaf: Bool, spaceGoes: Double) async {
+        let headset = PretendHeadset(pace: .init(spaceGoes: spaceGoes))
         await headset.start()
         headset.watchInTheater()
         await headset.pass(seconds: 10)
         headset.neglectNextClosing(isDeaf: isDeaf)
         headset.leave()
-        await headset.pass(seconds: 8)
-        #expect(headset.whatIsOpen == ["main"] && headset.isPlaying && headset.problems.isEmpty, "\(headset)")
-        headset.chooseSurroundings()
         await headset.pass(seconds: 2)
-        #expect(headset.whatIsOpen == ["main", "surroundings"] && headset.problems.isEmpty, "\(headset)")
+        headset.chooseSurroundings()
+        await headset.pass(seconds: 8 + spaceGoes)
+        #expect(headset.whatIsOpen == ["main", "surroundings"] && headset.isPlaying && headset.spaces == 2, "\(headset)")
+        #expect(headset.problems.isEmpty && headset.mishaps.isEmpty, "\(headset)")
     }
 
     @Test func theTheaterUsesSurroundingsThatAreStillComing() async {
@@ -411,6 +412,8 @@ private final class PretendHeadset: StageActions, @MainActor CustomStringConvert
     private var isOutOfSorts = false
     /// What visionOS will do with the next request to close the space: forget to answer it, or not even hear it.
     private var isForgetful = false, isDeaf = false
+    /// How many requests to close the space the app still waits for an answer to.
+    private var unanswered = 0
     /// Whether visionOS will miss the next request for a window, or has. Once an evening is enough.
     private var isInattentive = false, wasInattentive = false
     /// The window that it missed a request for.
@@ -530,7 +533,8 @@ private final class PretendHeadset: StageActions, @MainActor CustomStringConvert
     @discardableResult func pressDigitalCrown() -> Bool {
         guard space == .open else { return false }
         tell("Digital Crown")
-        (wish, isCrownPressed) = (.closed, true)
+        // If the app has asked for that too, it can't tell who it was. Then surroundings may come back.
+        (wish, isCrownPressed) = (unanswered > 0 && stage.space == .backdrop ? nil : .closed, true)
         clock.start { [self] in await letSpaceGo() }
         return true
     }
@@ -572,7 +576,7 @@ private final class PretendHeadset: StageActions, @MainActor CustomStringConvert
     @discardableResult func closeWindow(_ kind: Stage.Window) -> Bool {
         guard let name = windows.first(where: { $0.value == (kind, .open) })?.key else { return false }
         tell("closed the \(kind)")
-        if kind == .main, stage.space == .backdrop { wish = windows.count == 1 ? .closed : nil }
+        if kind == .main, stage.space == .backdrop || wish == .backdrop { wish = windows.count == 1 ? .closed : nil }
         closedByViewer.insert(kind)
         windows[name]?.state = .going
         after(0.2) { self.gone(name) }
@@ -670,7 +674,10 @@ private final class PretendHeadset: StageActions, @MainActor CustomStringConvert
         let (wasDeaf, wasForgetful) = (isDeaf, isForgetful)
         (isDeaf, isForgetful) = (false, false)
         if !wasDeaf { await letSpaceGo() }
-        if wasDeaf || wasForgetful { await clock.sleep(for: .seconds(50)) }
+        guard wasDeaf || wasForgetful else { return }
+        unanswered += 1
+        await clock.sleep(for: .seconds(50))
+        unanswered -= 1
     }
 
     private func letSpaceGo() async {

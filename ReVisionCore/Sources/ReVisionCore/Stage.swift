@@ -186,7 +186,7 @@ public final class Stage {
     /// Puts the surroundings behind the main window.
     public func openBackdrop(with actions: some StageActions) async {
         wantsBackdrop = true
-        await wait(atMost: 10) { closers == 0 }
+        await wait(atMost: 30) { closers == 0 }
         guard space == .closed, wantsBackdrop else { return }
         space = .backdrop  // already, so that the theater doesn't open a second space if it's asked for in the meantime
         if await !openSpace(with: actions) { failedToOpenSpace() }

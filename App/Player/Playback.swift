@@ -185,7 +185,9 @@ final class Playback {
         if player.defaultRate != speed { speed = player.defaultRate }
         guard let captions, let current = player.currentItem else { return }
         let selected = current.currentMediaSelection.selectedMediaOption(in: captions.group)
-        preferences.showsCaptions = selected.map { !$0.hasMediaCharacteristic(.containsOnlyForcedSubtitles) } ?? false
+        let areOn = selected.map { !$0.hasMediaCharacteristic(.containsOnlyForcedSubtitles) } ?? false
+        // Until the viewer chooses something else, ReVision goes by the system's settings.
+        if preferences.showsCaptions != areOn { preferences.showsCaptions = areOn }
     }
 
     func saveProgress() {
