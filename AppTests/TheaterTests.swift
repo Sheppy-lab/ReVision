@@ -75,6 +75,21 @@ struct TheaterTests {
         #expect(systemScreen?.components[CollisionComponent.self]?.shapes.count == 6)
     }
 
+    @Test func onlyARoomGetsDimmed() throws {
+        let shade = try #require(scene.root.first { $0.components[ModelSortGroupComponent.self]?.order == -1 })
+        func percentDimmed(_ surroundings: ViewingSettings.Surroundings, layout: VideoLayout = VideoLayout(), showsScreen: Bool = true) -> Float? {
+            arrange(ViewingSettings(surroundings: surroundings, dimming: 0.7), layout: layout, showsScreen: showsScreen)
+            for _ in 0..<200 { scene.dim(over: 1 / 90) }
+            guard shade.isEnabled else { return 0 }
+            guard case .transparent(let opacity) = (shade.components[ModelComponent.self]?.materials.first as? UnlitMaterial)?.blending else { return nil }
+            return (opacity.scale * 100).rounded()
+        }
+        #expect(percentDimmed(.room) == 70)
+        #expect(percentDimmed(.stars) == 0)
+        #expect(percentDimmed(.room, showsScreen: false) == 70, "behind the ordinary windows too")
+        #expect(percentDimmed(.room, layout: VideoLayout(shape: .sphere360)) == 0)
+    }
+
     /// Whoever reads the frames of a player leaves its screen empty, so the glow has to get them elsewhere.
     @Test func theScreenKeepsItsPictureWhileItGlows() async throws {
         try await play()

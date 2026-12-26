@@ -32,6 +32,9 @@ final class TheaterScene {
     /// Captions for the curved screen. The system's draws its own.
     private let caption = Entity()
     private var sky: Entity?
+    private let shade = Sky.shade()
+    /// How much of the room's light the shade takes away now, and how much it should.
+    private var dimming: (now: Float, wanted: Float) = (0, 0)
 
     private var arrangement: Arrangement?
     private var eyes = SIMD3<Float>(0, 1.3, 0)
@@ -49,6 +52,8 @@ final class TheaterScene {
         glow.components.set(ModelSortGroupComponent(group: Sky.light, order: 1))
         mount.addChild(glow)
         mount.addChild(caption)
+        shade.isEnabled = false
+        root.addChild(shade)
     }
 
     // MARK: Arranging
@@ -62,8 +67,10 @@ final class TheaterScene {
             if let sky { root.addChild(sky) }
         }
 
+        let isVideoAllAround = new.showsScreen && new.layout.shape != .screen
         mount.isEnabled = new.showsScreen
-        sky?.isEnabled = !(new.showsScreen && new.layout.shape != .screen)
+        sky?.isEnabled = !isVideoAllAround
+        dimming.wanted = new.viewing.surroundings == .room && !isVideoAllAround ? new.viewing.dimming : 0
         guard new.showsScreen else {
             removeScreen()
             return
@@ -162,6 +169,7 @@ final class TheaterScene {
     private func place() {
         guard let arrangement else { return }
         sky?.position = eyes
+        shade.position = eyes
         guard arrangement.layout.shape == .screen else {
             // Immersive video surrounds the viewer instead of standing in front of them.
             mount.transform = Transform(rotation: simd_quatf(angle: heading, axis: [0, 1, 0]), translation: eyes)
@@ -171,6 +179,15 @@ final class TheaterScene {
         let (position, rotation) = ScreenGeometry.placement(
             eyes: eyes, heading: heading, distance: viewing.distance, elevation: viewing.elevation)
         mount.transform = Transform(rotation: simd_quatf(vector: rotation), translation: position)
+    }
+
+    /// Turns the room's lights down or up like a cinema's, a little with every frame.
+    func dim(over seconds: TimeInterval) {
+        guard dimming.now != dimming.wanted else { return }
+        let rest = (dimming.wanted - dimming.now) * exp(-4 * Float(seconds))
+        dimming.now = abs(rest) < 0.004 ? dimming.wanted : dimming.wanted - rest
+        shade.isEnabled = dimming.now > 0
+        shade.model?.materials = [Sky.shade(dimming: dimming.now)]
     }
 
     // MARK: Following the viewer

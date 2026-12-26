@@ -4,7 +4,8 @@ import SwiftUI
 /// Playback controls and viewing options, within reach while the picture is on the big screen.
 struct RemoteWindow: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.dismissImmersiveSpace) private var dismissImmersiveSpace
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.dismissWindow) private var dismissWindow
     @State private var isAdjusting = false
 
     var body: some View {
@@ -51,9 +52,8 @@ struct RemoteWindow: View {
                     .toggleStyle(.button)
                 Menu("Format", systemImage: "view.3d") { FormatPickers(playback: playback).pickerStyle(.inline) }
                 Spacer()
-                Button("Leave theater", systemImage: "arrow.down.right.and.arrow.up.left") {
-                    Task { await dismissImmersiveSpace() }
-                }
+                Button("Leave theater", systemImage: "arrow.down.right.and.arrow.up.left") { model.leaveTheater() }
+                    .disabled(model.isLeaving)
             }
 
             if isAdjusting {
@@ -64,11 +64,13 @@ struct RemoteWindow: View {
         .padding(28)
         .frame(width: 640)
         .animation(.default, value: playback.skipped)
-        .onAppear {
-            model.isRemoteOpen = true
-            playback.noticeCaptions()
+        .onAppear { playback.noticeCaptions() }
+        // The Digital Crown closes the theater too, but it leaves this window behind.
+        .onChange(of: model.space) { _, space in
+            guard space == .closed else { return }
+            if model.windows.count < 2 { openWindow(id: SceneID.main) }
+            dismissWindow(id: SceneID.remote)
         }
-        .onDisappear { model.isRemoteOpen = false }
     }
 }
 

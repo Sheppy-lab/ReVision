@@ -38,14 +38,12 @@ jobs:
       - name: Build
         run: |
           cp .github/probe/ProbeApp.swift App/ReVisionApp.swift
+          cp .github/probe/CrownTests.swift UITests/TourTests.swift
+          sed -i '' 's/if model.windows.count < 2 {/if !ProcessInfo.processInfo.arguments.contains("dismiss"), model.windows.count < 2 {/' App/Theater/RemoteWindow.swift
+          grep -n '"dismiss"' App/Theater/RemoteWindow.swift
           set -o pipefail
-          xcodebuild build -project ReVision.xcodeproj -scheme ReVision -configuration Debug -destination "platform=visionOS Simulator,id=$DEVICE" \
+          xcodebuild build-for-testing -project ReVision.xcodeproj -scheme ReVision -destination "platform=visionOS Simulator,id=$DEVICE" \
             -derivedDataPath build | grep -E "error:|warning:|\*\* "
-      - name: Look for the companion from the Mac itself
-        run: |
-          sw_vers; xcodebuild -version; cat companion.log
-          dns-sd -B _revision._tcp > browse.log 2>&1 & looking=$!
-          sleep 6; kill $looking; cat browse.log
       - name: Probe
         run: |
           xcrun simctl bootstatus "$DEVICE" -b
@@ -54,6 +52,12 @@ jobs:
           until [ -f demo/catalog.json ]; do sleep 1; done
           mkdir -p "$files"; cp demo/*.mp4 "$files"
           perl -e 'alarm 900; exec @ARGV' xcrun simctl launch --console-pty "$DEVICE" com.sheppylab.ReVision | cut -c1-600 || true
+      - name: Press the Digital Crown
+        if: always()
+        run: |
+          perl -e 'alarm 900; exec @ARGV' xcodebuild test-without-building -only-testing:ReVisionUITests/CrownTests \
+            -project ReVision.xcodeproj -scheme ReVision -destination "platform=visionOS Simulator,id=$DEVICE" \
+            -derivedDataPath build | grep -E "error:|Test Case|    t = " || true
       - name: What the simulator complained about
         if: always()
         run: |
@@ -64,6 +68,7 @@ jobs:
         if: always()
         run: |
           shopt -s nullglob
+          for text in screenshots/*.txt; do echo "TEXT $(basename "$text" .txt)"; cat "$text"; echo; done
           for picture in screenshots/*.png; do
             sips --resampleHeightWidthMax 900 -s format jpeg -s formatOptions 45 "$picture" --out small.jpg > /dev/null
             echo "PICTURE $(basename "$picture" .png)"

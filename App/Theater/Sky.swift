@@ -4,7 +4,7 @@ import UIKit
 
 /// The places a video can be watched in. All of them are drawn in code, so they take no space.
 enum Sky {
-    /// What's see-through is drawn in this group's order: first the stars, then the glow around the screen.
+    /// What's see-through is drawn in this group's order: the shade over the room, then the stars, then the screen's glow.
     static let light = ModelSortGroup(depthPass: nil)
 
     static func entity(for surroundings: ViewingSettings.Surroundings) -> Entity? {
@@ -19,6 +19,25 @@ enum Sky {
             sky.addChild(dome(duskColors))
             return sky
         }
+    }
+
+    // MARK: Shade
+
+    /// A black, see-through ball around everything, which dims the room. The system has an effect for that, but it can
+    /// get stuck when the room makes way for something else, and then it's the picture that's dimmed.
+    static func shade() -> ModelEntity {
+        let ball = ModelEntity(mesh: .generateSphere(radius: 110), materials: [shade(dimming: 0)])  // behind any sky
+        ball.scale.x = -1  // turns the sphere inside out
+        ball.components.set(ModelSortGroupComponent(group: light, order: -1))
+        return ball
+    }
+
+    static func shade(dimming: Float) -> any RealityKit.Material {
+        var material = UnlitMaterial(applyPostProcessToneMap: false)
+        material.color = .init(tint: .black)
+        material.blending = .transparent(opacity: .init(floatLiteral: dimming))
+        material.writesDepth = false
+        return material
     }
 
     // MARK: Stars

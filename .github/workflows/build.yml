@@ -65,16 +65,18 @@ jobs:
           -derivedDataPath build
       - name: Walk through the app
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: >
-          xcodebuild test-without-building -only-testing:ReVisionUITests
-          -project ReVision.xcodeproj -scheme ReVision
-          -destination "platform=visionOS Simulator,id=$DEVICE"
-          -derivedDataPath build
-          -test-timeouts-enabled YES -default-test-execution-time-allowance 600
+        run: |
+          # Shows what keeps the Mac busy, for when this is too slow to finish.
+          while sleep 60; do date +%T; uptime; ps -Aceo pcpu,rss,comm -r | head -9; done > busy.log &
+          xcodebuild test-without-building -only-testing:ReVisionUITests \
+            -project ReVision.xcodeproj -scheme ReVision \
+            -destination "platform=visionOS Simulator,id=$DEVICE" \
+            -derivedDataPath build \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 600
       - name: Print small copies of the screenshots
         if: always()
         run: |
-          cat companion.log
+          cat companion.log busy.log
           shopt -s nullglob
           for text in screenshots/*.txt; do echo "TEXT $(basename "$text" .txt)"; cat "$text"; done
           for picture in screenshots/*.png; do

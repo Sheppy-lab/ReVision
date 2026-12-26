@@ -28,12 +28,6 @@ struct MainWindow: View {
         .onChange(of: model.theaterRequest) { _, request in
             if let request { Task { await enterTheater(request) } }
         }
-        .onAppear { model.isMainWindowOpen = true }
-        .onDisappear {
-            model.isMainWindowOpen = false
-            // Closing the window should end the sound too, unless the picture just moved to the theater.
-            if model.space != .theater { model.playback.player.pause() }
-        }
     }
 
     /// Swaps this window for the big screen and its remote.

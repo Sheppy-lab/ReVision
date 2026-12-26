@@ -198,7 +198,7 @@ final class TourTests: XCTestCase {
 
     @MainActor
     override func tearDown() async throws {
-        if testRun?.hasSucceeded == false { picture("failed-\(name.filter(\.isLetter))", describing: XCUIApplication()) }
+        if testRun?.failureCount != 0 { picture("failed-\(name.filter(\.isLetter))", describing: XCUIApplication()) }
     }
 }
 

@@ -7,8 +7,9 @@ struct TheaterSpace: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismissWindow) private var dismissWindow
+    @Environment(\.dismissImmersiveSpace) private var dismissImmersiveSpace
     @State private var scene = TheaterScene()
-    @State private var headphones = HeadphoneControls()
+    @State private var lights: EventSubscription?
 
     /// What Control Center shows. Its clock runs by itself, so a jump is worth telling but a tick isn't.
     private struct NowPlaying: Equatable {
@@ -26,27 +27,32 @@ struct TheaterSpace: View {
 
         RealityView { content in
             content.add(scene.root)
+            lights = content.subscribe(to: SceneEvents.Update.self) { [scene] frame in scene.dim(over: frame.deltaTime) }
         }
         .gesture(
             TapGesture().targetedToAnyEntity().onEnded { _ in
                 // The remote can be closed like any window, so the screen has to be able to bring it back.
-                if model.isRemoteOpen { playback.togglePlaying() } else { openWindow(id: SceneID.remote) }
+                if model.windows.isEmpty { openWindow(id: SceneID.remote) } else { playback.togglePlaying() }
             }
         )
-        .preferredSurroundingsEffect(surroundingsEffect)
         .persistentSystemOverlays(model.space == .theater ? .hidden : .automatic)
         .onChange(of: arrangement, initial: true) { scene.arrange(arrangement, for: playback) }
         .onChange(of: model.recentering) { Task { await scene.faceViewer() } }
         .onWorldRecenter { Task { await scene.faceViewer() } }  // someone held the Digital Crown
         .onChange(of: nowPlaying, initial: true) { _, now in
-            guard now.isInTheater else { return headphones.turnOff() }
-            headphones.turnOn(for: playback)
-            headphones.update(from: playback, thumbnail: playback.item.map(model.library.thumbnailURL))
+            guard now.isInTheater else { return }
+            model.headphones.turnOn(for: playback)
+            model.headphones.update(from: playback, thumbnail: playback.item.map(model.library.thumbnailURL))
+        }
+        .onChange(of: model.isLeaving) { _, isLeaving in
+            if isLeaving { Task { await leave() } }
+        }
+        .onChange(of: model.windows.isEmpty) { _, isEmpty in
+            // A backdrop with nothing in front of it would leave the viewer stranded.
+            if isEmpty, model.space == .backdrop { Task { await dismissImmersiveSpace() } }
         }
         .task { await scene.faceViewer() }
         .task { await scene.followPicture(of: playback) }
-        .onAppear { if model.space == .closed { model.space = .backdrop } }
-        .onDisappear(perform: closed)
     }
 
     private var arrangement: TheaterScene.Arrangement {
@@ -59,14 +65,6 @@ struct TheaterSpace: View {
             showsScreen: model.space == .theater && playback.item != nil)
     }
 
-    private var surroundingsEffect: SurroundingsEffect {
-        let viewing = model.preferences.viewing
-        let dimming = viewing.surroundings == .room && !model.isVideoAllAround ? viewing.dimming : 0
-        // Multiplying by white changes nothing. Where there's no room to dim, the system has to be told so, or it
-        // darkens the picture.
-        return .colorMultiply(Color(white: Double(1 - dimming)))
-    }
-
     private var nowPlaying: NowPlaying {
         let playback = model.playback
         return NowPlaying(
@@ -74,11 +72,19 @@ struct TheaterSpace: View {
             duration: playback.duration, jumps: playback.jumps)
     }
 
-    /// Runs however the space ends, including when the viewer presses the Digital Crown.
-    private func closed() {
-        headphones.turnOff()
-        model.space = .closed
-        if !model.isMainWindowOpen { openWindow(id: SceneID.main) }
-        if model.isRemoteOpen { dismissWindow(id: SceneID.remote) }
+    /// Trades the big screen and its remote for the ordinary window.
+    private func leave() async {
+        // The system puts a new window right in front of one that's already open, and the remote sits low. With the remote
+        // gone, the window comes to where the viewer is looking.
+        dismissWindow(id: SceneID.remote)
+        await wait { model.windows.isEmpty }
+        openWindow(id: SceneID.main)
+        await wait { !model.windows.isEmpty }
+        await dismissImmersiveSpace()
+    }
+
+    /// Gives a window a few seconds to come or go.
+    private func wait(until isDone: () -> Bool) async {
+        for _ in 0..<100 where !isDone() { try? await Task.sleep(for: .milliseconds(50)) }
     }
 }
