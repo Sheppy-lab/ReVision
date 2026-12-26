@@ -1,0 +1,127 @@
+"""Temporary. Has the app walk between its window and the theater by itself, while it says which captions are selected."""
+from pathlib import Path
+
+
+def edit(path, *swaps):
+    file = Path(path)
+    text = file.read_text()
+    for old, new in swaps:
+        assert text.count(old) == 1, (path, old, text.count(old))
+        text = text.replace(old, new)
+    file.write_text(text)
+
+
+edit("App/AppModel.swift", ("import SwiftUI\n", "import SwiftUI\nimport os\n"), ("""        followScenes()
+    }
+""", """        followScenes()
+        Task { await watchCaptions() }
+        if let mode = ProcessInfo.processInfo.environment["CAPTIONS"] { Task { await tour(mode) } }
+    }
+
+    private func watchCaptions() async {
+        var last = ""
+        while true {
+            let now = "\\(stage.space) \\(playback.captionState)"
+            if now != last { Logger().notice("CAPTIONS \\(now, privacy: .public)") }
+            last = now
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+    }
+
+    private func tour(_ mode: String) async {
+        func wait(_ seconds: Double) async { try? await Task.sleep(for: .seconds(seconds)) }
+        func until(_ condition: () -> Bool) async {
+            for _ in 0..<1200 where !condition() { await wait(0.1) }
+        }
+        func picture(_ name: String) async {
+            Logger().notice("CAPTIONS \\(mode, privacy: .public) picture \\(name, privacy: .public)")
+            var request = URLRequest(url: URL(string: "http://127.0.0.1:8734/")!.appending(path: "\\(mode)-\\(name)"))
+            request.httpMethod = "POST"
+            request.timeoutInterval = 120
+            _ = try? await URLSession.shared.data(for: request)
+        }
+        func theater() async {
+            enterTheater()
+            await until { stage.space == .theater && stage.hasRemote }
+            await wait(8)
+        }
+        func window() async {
+            stage.askToLeave()
+            await until { stage.space == .closed && !stage.hasRemote }
+            await wait(10)
+        }
+        Playback.captionMode = mode
+        if mode == "by-hand" { playback.player.appliesMediaSelectionCriteriaAutomatically = false }
+        preferences.showsCaptions = false
+        await until { library.items.contains { $0.title.hasPrefix("Sunset") } }
+        await wait(5)
+        guard let item = library.items.first(where: { $0.title.hasPrefix("Sunset") }) else { return }
+        play(item, fromStart: true)
+        await until { playback.isPlaying }
+        await wait(12)
+        await picture("1-window")
+        await theater()
+        await picture("2-theater")
+        playback.showsCaptions = true
+        await wait(4)
+        await picture("3-theater-on")
+        await window()
+        await picture("4-window-on")
+        await theater()
+        await picture("5-theater-on")
+        playback.showsCaptions = false
+        await wait(3)
+        await window()
+        await picture("6-window-off")
+        await theater()
+        await picture("7-theater-off")
+        await window()
+        playback.close()
+        await wait(3)
+        preferences.showsCaptions = true
+        play(item, fromStart: true)
+        await until { playback.isPlaying }
+        await wait(12)
+        await picture("8-window-saved-on")
+        playback.close()
+        await wait(3)
+        await picture("done")
+    }
+"""))
+edit("App/Player/Playback.swift", ("import AVFoundation\n", "import AVFoundation\nimport MediaAccessibility\nimport os\n"), ("""    var hasCaptions: Bool { captions != nil }
+""", """    var hasCaptions: Bool { captions != nil }
+
+    static var captionMode = ""
+
+    var captionState: String {
+        guard let item = player.currentItem else { return "no video" }
+        guard let captions else { return "no captions" }
+        let media = item.currentMediaSelection
+        let selected = media.selectedMediaOption(in: captions.group)
+        let what = selected.map { "\\($0.displayName)\\($0 == captions.option ? "" : " (not ours)")\\($0.hasMediaCharacteristic(.containsOnlyForcedSubtitles) ? " (forced only)" : "")" } ?? "nothing"
+        return "selected \\(what), automatic \\(media.mediaSelectionCriteriaCanBeAppliedAutomatically(to: captions.group)), heard \\(caption ?? "nothing"), preference \\(preferences.showsCaptions), system \\(MACaptionAppearanceGetDisplayType(.user).rawValue), playing \\(isPlaying)"
+    }
+
+    func windowIsShowing() {
+        guard Self.captionMode == "again" else { return }
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            selectCaptions()
+        }
+    }
+"""), ("""            preferences.showsCaptions = newValue
+""", """            preferences.showsCaptions = newValue
+            if Self.captionMode == "system" { MACaptionAppearanceSetDisplayType(.user, newValue ? .alwaysOn : .automatic) }
+"""), ("""            self.captions = captions
+""", """            self.captions = captions
+            for option in captions?.group.options ?? [] {
+                Logger().notice("CAPTIONS option \\(option.displayName, privacy: .public), language \\(option.extendedLanguageTag ?? "none", privacy: .public), forced only \\(option.hasMediaCharacteristic(.containsOnlyForcedSubtitles), privacy: .public), default \\(option == captions?.group.defaultOption, privacy: .public)")
+            }
+"""), ("""        guard let captions, let current = player.currentItem else { return }
+        preferences.showsCaptions = """, """        guard let captions, let current = player.currentItem else { return }
+        Logger().notice("CAPTIONS taking over the choice")
+        preferences.showsCaptions = """))
+edit("App/Player/PlayerView.swift", ("""        controller.player = model.playback.player
+""", """        controller.player = model.playback.player
+        model.playback.windowIsShowing()
+"""))
