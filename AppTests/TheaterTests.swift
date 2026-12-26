@@ -147,7 +147,8 @@ struct TheaterTests {
         let frames = FrameReader()
         var frame: CVPixelBuffer?
         #expect(await eventually { frame = frames.nextFrame(of: playback.player); return frame != nil })
-        #expect(isRed(try #require(frame), x: 16, y: 1) && !isRed(try #require(frame), x: 16, y: 16))
+        let stored = try #require(frame)
+        #expect(isRed(stored, x: 16, y: 1) && !isRed(stored, x: 16, y: 16))
         playback.close()
     }
 

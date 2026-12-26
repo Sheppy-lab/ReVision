@@ -36,6 +36,7 @@ jobs:
           [ -n "$device" ] || device=$(xcrun simctl create 'Apple Vision Pro' 'Apple Vision Pro')
           echo "DEVICE=$device" >> "$GITHUB_ENV"
       - name: Build
+        id: build
         run: |
           cp .github/probe/ProbeApp.swift App/ReVisionApp.swift
           cp .github/probe/CrownTests.swift UITests/TourTests.swift
@@ -43,7 +44,7 @@ jobs:
           grep -n '"dismiss"' App/Theater/RemoteWindow.swift
           set -o pipefail
           xcodebuild build-for-testing -project ReVision.xcodeproj -scheme ReVision -destination "platform=visionOS Simulator,id=$DEVICE" \
-            -derivedDataPath build | grep -E "error:|warning:|\*\* "
+            -derivedDataPath build | grep -E "error:|warning:|\*\* " | sort -u | tee build.log || { grep "error:" build.log | sed -E 's/^.*\/(App|AppTests|UITests)\//::error::\1\//'; exit 1; }
       - name: Probe
         run: |
           xcrun simctl bootstatus "$DEVICE" -b
@@ -53,13 +54,13 @@ jobs:
           mkdir -p "$files"; cp demo/*.mp4 "$files"
           perl -e 'alarm 900; exec @ARGV' xcrun simctl launch --console-pty "$DEVICE" com.sheppylab.ReVision | cut -c1-600 || true
       - name: Press the Digital Crown
-        if: always()
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           perl -e 'alarm 900; exec @ARGV' xcodebuild test-without-building -only-testing:ReVisionUITests/CrownTests \
             -project ReVision.xcodeproj -scheme ReVision -destination "platform=visionOS Simulator,id=$DEVICE" \
             -derivedDataPath build | grep -E "error:|Test Case|    t = " || true
       - name: What the simulator complained about
-        if: always()
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           xcrun simctl spawn "$DEVICE" log show --last 20m --style compact \
             --predicate 'process == "ReVision" AND (messageType == error OR messageType == fault)' \

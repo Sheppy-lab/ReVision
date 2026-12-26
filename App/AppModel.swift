@@ -85,21 +85,22 @@ final class AppModel {
     /// Listens to UIKit, because SwiftUI doesn't always say when something has closed: a window that's showing the
     /// system's player never gets its `onDisappear`.
     private func followScenes() {
-        for name in [UIScene.willConnectNotification, UIScene.didDisconnectNotification] {
+        for (name, isOpen) in [(UIScene.willConnectNotification, true), (UIScene.didDisconnectNotification, false)] {
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] notification in
-                guard let session = (notification.object as? UIScene)?.session else { return }
-                let (id, role, isOpen) = (session.persistentIdentifier, session.role.rawValue, name == UIScene.willConnectNotification)
-                MainActor.assumeIsolated { self?.sceneChanged(id, role: role, isOpen: isOpen) }
+                let scene = notification.object as? UIScene
+                MainActor.assumeIsolated {
+                    if let session = scene?.session { self?.changed(session, isOpen: isOpen) }
+                }
             }
         }
     }
 
-    private func sceneChanged(_ id: String, role: String, isOpen: Bool) {
-        switch (role, isOpen) {
+    private func changed(_ session: UISceneSession, isOpen: Bool) {
+        switch (session.role.rawValue, isOpen) {
         case ("UIWindowSceneSessionRoleApplication", true):
-            windows.insert(id)
+            windows.insert(session.persistentIdentifier)
         case ("UIWindowSceneSessionRoleApplication", false):
-            windows.remove(id)
+            windows.remove(session.persistentIdentifier)
             // Closing the last window ends the sound too, unless the picture is in the theater.
             if windows.isEmpty, space != .theater { playback.player.pause() }
         case ("UISceneSessionRoleImmersiveSpaceApplication", true):

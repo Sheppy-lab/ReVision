@@ -62,12 +62,11 @@ final class TourTests: XCTestCase {
         open(app.switches["UIA.LinearMediaKit.PlaybackControls.environment-picker"].firstMatch, toShow: theater)
         picture("5-3-environments", describing: app)
         theater.tap()
-        let leave = anything("Leave theater", in: app)
-        XCTAssert(leave.waitForExistence(timeout: Self.patience))
+        XCTAssert(anything("Leave theater", in: app).waitForExistence(timeout: Self.patience))
         picture("5-4-theater")
-        leave.tap()
-        XCTAssert(back(in: app).waitForExistence(timeout: Self.patience))
-        picture("5-5-window", describing: app)
+        leaveTheater(in: app)
+        let again = picture("5-5-window", describing: app)
+        XCTAssert(again?.showsSunset != false, "The window should be back where the viewer is looking")
 
         open(back(in: app), toShow: card("Sunset", in: app))
         picture("5-6-library")
@@ -97,10 +96,9 @@ final class TourTests: XCTestCase {
         }
 
         // Leaving brings the window back, still playing the same video.
-        app.buttons["Leave theater"].firstMatch.tap()
-        XCTAssert(back(in: app).waitForExistence(timeout: Self.patience))
-        let window = picture("9-back", describing: app)
-        XCTAssert(window?.showsSunset != false, "The window should show the video again")
+        leaveTheater(in: app)
+        let window = picture("9-window", describing: app)
+        XCTAssert(window?.showsSunset != false, "The window should be back where the viewer is looking")
     }
 
     @MainActor
@@ -111,6 +109,19 @@ final class TourTests: XCTestCase {
         app = launch()
         _ = enterTheater(with: "Alone", in: app)
         XCTAssert(picture("360", after: 6)?.showsDesert != false, "The desert should be all around")
+    }
+
+    /// The Digital Crown closes the theater without asking the app, and whoever comes back later needs a window.
+    @MainActor
+    func test5PressTheDigitalCrown() {
+        let app = launch()
+        _ = enterTheater(with: "Sunset", in: app)
+        XCUIDevice.shared.press(.home)
+        picture("10-1-home")
+        app.activate()
+        XCTAssert(back(in: app).waitForExistence(timeout: Self.patience), "The video should be waiting in the window")
+        XCTAssertFalse(anything("Leave theater", in: app).exists)
+        picture("10-2-window", describing: app)
     }
 
     // MARK: Getting around
@@ -175,6 +186,15 @@ final class TourTests: XCTestCase {
         let options = anything("Viewing options", in: app)
         XCTAssert(options.waitForExistence(timeout: Self.patience))
         return options
+    }
+
+    /// Trades the theater for the window. While the video plays, the player's buttons may have faded, but not the video.
+    @MainActor
+    private func leaveTheater(in app: XCUIApplication) {
+        let leave = anything("Leave theater", in: app)
+        leave.tap()
+        XCTAssert(app.otherElements["Video"].firstMatch.waitForExistence(timeout: Self.patience))
+        XCTAssert(leave.waitForNonExistence(timeout: Self.patience))
     }
 
     // MARK: Looking around
