@@ -322,6 +322,25 @@ struct StageTests {
         }
     }
 
+    /// Even if they have to wait until others are gone, and the window is back by then.
+    @Test func surroundingsThatAreStillToComeGoWithTheWindow() async {
+        for moment in stride(from: 0.3, through: 3, by: 0.1) {  // earlier, the window isn't quite gone
+            let headset = PretendHeadset(pace: .init(spaceGoes: 2))
+            await headset.start()
+            headset.chooseSurroundings()
+            await headset.pass(seconds: 10)
+            headset.turnOffSurroundings()
+            await headset.pass(seconds: 0.1)
+            headset.chooseSurroundings()
+            await headset.pass(seconds: 0.1)
+            headset.closeWindow(.main)
+            await headset.pass(seconds: moment)
+            headset.openFromHomeView()
+            await headset.pass(seconds: 10)
+            #expect(headset.whatIsOpen == ["main"] && headset.problems.isEmpty && headset.mishaps.isEmpty, "\(moment) s: \(headset)")
+        }
+    }
+
     @Test(arguments: [0.1, 1, 2, 5]) func aWindowThatSomeoneClosesStaysClosed(after seconds: Double) async {
         let headset = PretendHeadset()
         await headset.start()
