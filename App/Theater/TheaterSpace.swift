@@ -46,13 +46,11 @@ private struct Theater: View {
             model.headphones.turnOn(for: playback)
             model.headphones.update(from: playback, thumbnail: playback.item.map(model.library.thumbnailURL))
         }
-        .onChange(of: stage.isLeaving) { _, isLeaving in
-            if isLeaving { Task { await stage.leaveTheater(with: actions) } }
+        // Both can happen while the space is still opening, before there's anyone to see it change.
+        .onChange(of: stage.isLeaving, initial: true) {
+            if stage.isLeaving { Task { await stage.leaveTheater(with: actions) } }
         }
-        .onChange(of: stage.hasWindows) { _, hasWindows in
-            // A backdrop with nothing in front of it would leave the viewer stranded.
-            if !hasWindows, stage.space == .backdrop { Task { await actions.closeSpace() } }
-        }
+        .onChange(of: stage.hasWindows, initial: true) { Task { await stage.closeDesertedBackdrop(with: actions) } }
         .task { await scene.faceViewer() }
         .task { await scene.followPicture(of: playback) }
     }

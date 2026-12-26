@@ -25,9 +25,9 @@ struct ProbeApp: App {
         }
         .defaultSize(width: 1280, height: 800)
         .defaultWindowPlacement { _, context in
-            let remote = context.windows.first { $0.id == Stage.Window.remote.rawValue }
-            Script.log("placing the window: the remote is \(model.stage.hasRemote ? "there" : "gone"), \(remote == nil ? "not " : "")on the list")
-            return WindowPlacement(model.stage.hasRemote ? remote.map { .above($0) } : nil)
+            let remotes = context.windows.filter { $0.id == Stage.Window.remote.rawValue }
+            Script.log("placing the window: the remote is \(model.stage.hasRemote ? "there" : "gone"), \(remotes.count) on the list")
+            return WindowPlacement(model.stage.hasRemote && remotes.count == 1 ? .above(remotes[0]) : nil)
         }
 
         WindowGroup(id: SceneID.remote) {
@@ -122,6 +122,10 @@ enum Script {
                 await eyes(model)
                 log("done")
                 exit(0)
+            } else if ProcessInfo.processInfo.arguments.contains("orphan") {
+                await orphan(model)
+                log("done")
+                exit(0)
             } else if ProcessInfo.processInfo.arguments.contains("leaving") {
                 await leaving(model)
                 log("done")
@@ -183,16 +187,59 @@ enum Script {
     /// Enters the theater a few times. TheaterScene has been changed to tell what it hears about the viewer.
     private static func eyes(_ model: AppModel) async {
         guard let sunset = await ready("sunsetdemo1", VideoLayout(), model) else { return log("nothing to do") }
-        for (number, surroundings) in ([.room, .dusk, .room] as [ViewingSettings.Surroundings]).enumerated() {
+        for (number, surroundings) in ([.room, .dusk, .room, .void, .room] as [ViewingSettings.Surroundings]).enumerated() {
             model.preferences.viewing = ViewingSettings(width: 1.3, distance: 1.6, elevation: -4)
             model.preferences.viewing.surroundings = surroundings
             log("--- visit \(number + 1), \(surroundings)")
             model.play(sunset, inTheater: true)
-            try? await Task.sleep(for: .seconds(14))
-            await shoot("eyes-\(ProcessInfo.processInfo.arguments.last!)-\(number)-\(surroundings)", after: 0, model)
+            await wait(upTo: 30) { model.stage.hasRemote }
+            try? await Task.sleep(for: .seconds(4))
+            state(model)
             model.stage.askToLeave()
-            try? await Task.sleep(for: .seconds(7))
+            await wait(upTo: 30) { model.stage.space == .closed }
+            try? await Task.sleep(for: .seconds(1))
         }
+    }
+
+    private static var scenes: String {
+        UIApplication.shared.connectedScenes.map { scene in
+            "\(scene.session.role.rawValue.contains("Immersive") ? "space" : "window") \(["unattached", "active", "inactive", "background"][scene.activationState.rawValue + 1])"
+        }.sorted().joined(separator: ", ")
+    }
+
+    private static func wait(upTo seconds: Double, until isDone: () -> Bool) async {
+        let end = Date.now.addingTimeInterval(seconds)
+        while !isDone(), Date.now < end { try? await Task.sleep(for: .milliseconds(5)) }
+    }
+
+    /// Closes everything there is, and then asks for a window: whether visionOS lets an app do that which has nothing open.
+    /// The arguments are whose actions to ask with, and how many milliseconds after the last thing has gone.
+    private static func orphan(_ model: AppModel) async {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard arguments.count > 2, let delay = Int(arguments.last!), let window = actions["main"] else { return log("nothing to do") }
+        let way = arguments[arguments.count - 2]
+        log("--- \(way), \(delay) ms later")
+        await wait(upTo: 60) { UIApplication.shared.connectedScenes.contains { $0.activationState == .foregroundActive } }
+        log("space opens: \(await window.openSpace())")
+        try? await Task.sleep(for: .seconds(3))
+        log("now: \(scenes)")
+        window.close(.main)
+        await wait(upTo: 30) { !model.stage.hasWindows }
+        log("window closed: \(scenes)")
+        if way != "early" {  // that is while the space is still there, but with the actions of the window that isn't
+            await (way == "window" ? window : actions["space"] ?? window).closeSpace()
+            await wait(upTo: 30) { UIApplication.shared.connectedScenes.isEmpty }
+            log("space closed: [\(scenes)], app \(["active", "inactive", "background"][UIApplication.shared.applicationState.rawValue])")
+        }
+        if delay > 0 { try? await Task.sleep(for: .milliseconds(delay)) }
+        let before = UIApplication.shared.connectedScenes.count
+        let asked = Date.now
+        (way == "space" ? actions["space"] ?? window : window).open(.main)
+        await wait(upTo: 15) { UIApplication.shared.connectedScenes.count > before }
+        let seconds = Date.now.timeIntervalSince(asked)
+        let came = UIApplication.shared.connectedScenes.count > before
+        try? await Task.sleep(for: .seconds(2))
+        log("ANSWER \(way), \(delay) ms: \(came ? "a window after \(String(format: "%.2f", seconds)) s" : "NO window"); now [\(scenes)]")
     }
 
     /// Leaves the theater from one kind of surroundings, with the video running or over.

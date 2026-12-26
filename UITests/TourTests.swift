@@ -212,7 +212,7 @@ final class TourTests: XCTestCase {
     @MainActor
     private func use(_ control: XCUIElement, until hasWorked: () -> Bool) {
         for attempt in 0..<8 {
-            if attempt % 2 == 0 { control.tap() } else { control.doubleTap() }
+            if control.exists { if attempt % 2 == 0 { control.tap() } else { control.doubleTap() } }
             if hasWorked() { return }
         }
         XCTFail("\(control) doesn't work")

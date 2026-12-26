@@ -15,8 +15,8 @@ struct ReVisionApp: App {
         // visionOS would put it right in front of that, just as low and just as tilted. A remote that has only just closed
         // is on the list too, though, and asking for a place above that one ends the app.
         .defaultWindowPlacement { _, context in
-            let remote = context.windows.first { $0.id == Stage.Window.remote.rawValue }
-            return WindowPlacement(model.stage.hasRemote ? remote.map { .above($0) } : nil)
+            let remotes = context.windows.filter { $0.id == Stage.Window.remote.rawValue }
+            return WindowPlacement(model.stage.hasRemote && remotes.count == 1 ? .above(remotes[0]) : nil)
         }
 
         // The controls while a video fills the theater. The system puts this one within arm's reach. It would do for a

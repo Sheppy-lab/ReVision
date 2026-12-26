@@ -203,9 +203,11 @@ final class TheaterScene {
         if tracking.state != .running {
             try? await session.run([tracking])
         }
-        for _ in 0..<40 where !Task.isCancelled {
-            if let device = tracking.queryDeviceAnchor(atTimestamp: CACurrentMediaTime()), device.isTracked {
-                let (_, up, backward, position) = device.originFromAnchorTransform.columns
+        for _ in 0..<60 where !Task.isCancelled {
+            // Until it knows better, ARKit may have the viewer right at the origin, which is on the floor.
+            if let viewer = tracking.queryDeviceAnchor(atTimestamp: CACurrentMediaTime()), viewer.isTracked,
+                !simd_almost_equal_elements(viewer.originFromAnchorTransform, matrix_identity_float4x4, 0.001) {
+                let (_, up, backward, position) = viewer.originFromAnchorTransform.columns
                 eyes = [position.x, position.y, position.z]
                 heading = ScreenGeometry.heading(looking: -[backward.x, backward.y, backward.z], up: [up.x, up.y, up.z])
                 place()

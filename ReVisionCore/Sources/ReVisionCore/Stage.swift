@@ -14,9 +14,10 @@ public protocol StageActions {
 
 /// Keeps track of what's open, and has the main window and the big screen with its remote take each other's place.
 ///
-/// Whatever is asked of visionOS takes a while, up to seconds. Until then anything can happen: people tap again, open the app
-/// from the Home View, or press the Digital Crown, which closes the space without asking. So nothing here is asked for twice,
-/// and every step first looks at whether it's still needed.
+/// Whatever is asked of visionOS takes a while, up to seconds, and some of it is ignored. Until then anything can happen: people
+/// tap again, open the app from the Home View, or press the Digital Crown, which closes the space without asking. So nothing
+/// that's on its way is asked for again, closing is asked for until it has worked, and every step first looks at whether it's
+/// still needed.
 @MainActor @Observable
 public final class Stage {
     public enum Window: String, Sendable {
@@ -51,8 +52,8 @@ public final class Stage {
 
     /// What's been asked for and isn't there yet.
     @ObservationIgnored private var coming: Set<Window> = []
-    /// What's been asked to close and isn't gone yet, by how many are seeing to that.
-    @ObservationIgnored private var going: [Window: Int] = [:]
+    /// What's been asked to close and isn't gone yet.
+    @ObservationIgnored private var going: Set<Window> = []
 
     @ObservationIgnored private let play: () -> Void
     @ObservationIgnored private let pause: () -> Void
@@ -111,7 +112,7 @@ public final class Stage {
     }
 
     public func closedSpace() {
-        // Unless the main window has taken over, the viewer pressed the Digital Crown and is off to somewhere else.
+        // Whoever leaves goes on watching in the window. The Digital Crown means that they're off to somewhere else.
         if space == .theater, !isLeaving || windows.isEmpty { pause() }
         (space, isLeaving) = (.closed, false)
     }
@@ -122,7 +123,12 @@ public final class Stage {
     public func openBackdrop(with actions: some StageActions) async {
         guard space == .closed else { return }
         space = .backdrop  // already, so that the theater doesn't open a second space if it's asked for in the meantime
-        if await !actions.openSpace() { space = .closed }
+        if await !actions.openSpace() { failedToOpenSpace() }
+    }
+
+    /// Takes the surroundings away if nothing is in front of them any more. They'd leave the viewer stranded.
+    public func closeDesertedBackdrop(with actions: some StageActions) async {
+        await closeSpace(with: actions) { space == .backdrop && windows.isEmpty }
     }
 
     /// Swaps the main window for the big screen and its remote.
@@ -131,7 +137,7 @@ public final class Stage {
         if isOpen {
             start { await self.handOverToRemote(with: actions) }
         } else {
-            space = .closed  // the video goes back to where it was
+            failedToOpenSpace()
         }
         guard request.wasPlaying else { return }
         // Taking a video out of the system's player pauses it. So does the Digital Crown, and then it stays that way.
@@ -139,20 +145,27 @@ public final class Stage {
         if space == .theater || !isOpen && hasWindows { play() }
     }
 
+    /// The video goes back to the window, unless that has closed in the meantime.
+    private func failedToOpenSpace() {
+        if windows.isEmpty { pause() }
+        (space, isLeaving) = (.closed, false)
+    }
+
     /// The main window has nothing to show while the big screen is up. It's also what opens when someone has closed the remote
     /// and then opens ReVision from the Home View.
     public func handOverToRemote(with actions: some StageActions) async {
-        guard space == .theater else { return }
-        start { await self.open(.remote, with: actions) }
+        guard isNeeded(.remote) else { return }
+        await open(.remote, with: actions)  // first, so that the app always has something open
         await close(.main, with: actions)
-        await open(.main, with: actions)  // only if it's needed after all, because the Digital Crown was quicker
     }
 
     /// The Digital Crown and another app's space close the theater without the remote, which is of no use by itself.
     public func handOverToMain(with actions: some StageActions) async {
-        guard space != .theater else { return }
-        await open(.main, with: actions)
-        await close(.remote, with: actions)
+        // Mostly once is enough. But the remote can't be closed if the viewer has closed the main window in the meantime.
+        for _ in 0..<5 where space != .theater && isOpen(.remote) {
+            await open(.main, with: actions)
+            await close(.remote, with: actions)
+        }
     }
 
     /// Brings the remote back if it was closed.
@@ -168,7 +181,11 @@ public final class Stage {
         start { await self.close(.remote, with: actions) }
         await wait(atMost: 10) { !isOpen(.remote) || !isLeaving }
         await open(.main, with: actions)
-        for _ in 0..<40 where isLeaving {
+        await closeSpace(with: actions) { isLeaving }
+    }
+
+    private func closeSpace(with actions: some StageActions, while isUnwanted: () -> Bool) async {
+        for _ in 0..<40 where isUnwanted() {
             await actions.closeSpace()  // more than once, because it's no use while the space is still opening
             await sleep(.milliseconds(250))
         }
@@ -176,28 +193,26 @@ public final class Stage {
 
     /// Opens a window unless it's there or on its way, and returns once it's there.
     private func open(_ window: Window, with actions: some StageActions) async {
-        await wait(atMost: 15) { going[window, default: 0] == 0 }  // one that's about to go won't do
-        if !isOpen(window), isNeeded(window), coming.insert(window).inserted {
-            actions.open(window)
-            await wait(atMost: 20) { isOpen(window) }
-            coming.remove(window)
-        } else {
-            await wait(atMost: 20) { isOpen(window) || !coming.contains(window) }
-        }
+        await wait(atMost: 15) { !going.contains(window) }  // one that's about to go won't do
+        await wait(atMost: 20) { isOpen(window) || !coming.contains(window) }  // someone may have asked already, but in vain
+        guard !isOpen(window), isNeeded(window), coming.insert(window).inserted else { return }
+        actions.open(window)
+        await wait(atMost: 20) { isOpen(window) }
+        coming.remove(window)
     }
 
     /// Closes a window, and returns once it's gone or needed after all.
     private func close(_ window: Window, with actions: some StageActions) async {
-        going[window, default: 0] += 1
+        going.insert(window)
         for _ in 0..<40 where isOpen(window) && !isNeeded(window) {
             actions.close(window)  // more than once, because it's no use until something else is open
             await sleep(.milliseconds(250))
         }
         await wait(atMost: 3) { !isOpen(window) }  // it may be about to go all the same
-        going[window, default: 1] -= 1
+        going.remove(window)
     }
 
     private func wait(atMost seconds: Int, until isDone: () -> Bool) async {
-        for _ in 0..<seconds * 20 where !isDone() { await sleep(.milliseconds(50)) }
+        for _ in 0..<seconds * 100 where !isDone() { await sleep(.milliseconds(10)) }
     }
 }
