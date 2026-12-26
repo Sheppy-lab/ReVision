@@ -1004,6 +1004,70 @@ jobs:
             echo "END PICTURE"
           done
 
+  remedies:
+    name: Bringing the room back (${{ matrix.runner }})
+    if: contains(inputs.parts, 'remedies')
+    env:
+      DEVELOPER_DIR: ${{ matrix.runner == 'macos-15' && '/Applications/Xcode_26.3.app/Contents/Developer' || '/Applications/Xcode.app/Contents/Developer' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(inputs.runners) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - run: brew install ffmpeg
+      - name: Get ready
+        run: |
+          python3 companion/tests/demo_videos.py demo &
+          FAKE_CATALOG=$PWD/demo/catalog.json python3 companion/tests/serve_for_tests.py 8733 > companion.log 2>&1 &
+          python3 .github/screenshots.py screenshots > /dev/null 2>&1 &
+          device=$(xcrun simctl list devices available | grep -E '^ +Apple Vision Pro' | tail -1 | grep -oE '[0-9A-F]{8}-[0-9A-F-]{27}' || true)
+          [ -n "$device" ] || device=$(xcrun simctl create 'Apple Vision Pro' 'Apple Vision Pro')
+          echo "DEVICE=$device" >> "$GITHUB_ENV"
+          xcrun simctl list runtimes
+      - name: Build
+        run: |
+          cat .github/probe/remedies.swift >> UITests/TourTests.swift
+          python3 .github/probe/environment.py
+          python3 .github/probe/remedies.py
+          set -o pipefail
+          xcodebuild build-for-testing -project ReVision.xcodeproj -scheme ReVision -destination "platform=visionOS Simulator,id=$DEVICE" \
+            -derivedDataPath build | grep -E "error:|warning:|\*\* " | sort -u | tee build.log || { grep "error:" build.log | sed -E 's/^.*\/(App|AppTests|UITests)\//::error::\1\//'; exit 1; }
+      - name: Start the simulator
+        run: |
+          xcrun simctl bootstatus "$DEVICE" -b | tail -1
+          for service in managedappdistributiond dt.AutomationModeUI; do
+            xcrun simctl spawn "$DEVICE" launchctl bootout "system/com.apple.$service" || true
+          done
+      - name: Walk through the app
+        run: |
+          walk() {  # <way> <test>
+            TEST_RUNNER_WAY=$1 xcodebuild test-without-building -project ReVision.xcodeproj -scheme ReVision -destination "platform=visionOS Simulator,id=$DEVICE" \
+              -derivedDataPath build -only-testing:ReVisionUITests/TourTests/$2 | grep -E "error:|Test Case|^    t = .*(Tap|Press|Terminate)" || true
+          }
+          walk "" test1PairAndSave
+          for way in asis again only spaces full; do
+            echo "=== $way"; date -u +%T
+            walk $way test7Remedies
+          done
+      - name: What the app noticed
+        if: always()
+        run: |
+          xcrun simctl spawn "$DEVICE" log show --last 60m --style compact --predicate 'process == "ReVision" AND eventMessage BEGINSWITH "SCENE"' | cut -c1-200
+      - name: Print small copies of the screenshots
+        if: always()
+        run: |
+          shopt -s nullglob
+          for text in screenshots/*.txt; do echo "TEXT $(basename "$text" .txt)"; cat "$text"; echo; done
+          for picture in screenshots/*.png; do
+            sips --resampleHeightWidthMax 900 -s format jpeg -s formatOptions 45 "$picture" --out small.jpg > /dev/null
+            echo "PICTURE $(basename "$picture" .png)"
+            base64 -b 4000 -i small.jpg
+            echo "END PICTURE"
+          done
+
   environment:
     name: The theater's style (${{ matrix.runner }})
     if: contains(inputs.parts, 'environment')

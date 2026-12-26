@@ -77,8 +77,6 @@ public final class Stage {
     @ObservationIgnored private var going: [Window: Int] = [:]
     /// How many are seeing to it that the space closes.
     @ObservationIgnored private var closers = 0
-    /// How often visionOS has answered a request to close the space.
-    @ObservationIgnored private var answers = 0
     /// Whether the viewer wants surroundings. The last ones may still be closing when they do again.
     @ObservationIgnored private var wantsBackdrop = false
     /// The style that visionOS really knows of. It can lag behind `style`.
@@ -268,16 +266,19 @@ public final class Stage {
         return isOpen
     }
 
+    /// Whether visionOS has answered a request. Everyone who asks has their own, or they'd take each other's for theirs.
+    private final class Answer { var isThere = false }
+
     private func closeSpace(with actions: some StageActions, while isUnwanted: () -> Bool) async {
         closers += 1
         // More than once, because it's no use while the space is still opening, and because visionOS doesn't always answer.
         for _ in 0..<40 where isUnwanted() {
-            let before = answers
+            let answer = Answer()
             start {
                 await actions.closeSpace()
-                self.answers += 1
+                answer.isThere = true
             }
-            await wait(atMost: 5) { answers != before || space == .closed }
+            await wait(atMost: 5) { answer.isThere || space == .closed }
             await sleep(.milliseconds(250))
         }
         closers -= 1

@@ -280,6 +280,26 @@ struct StageTests {
         }
     }
 
+    /// Until they're gone they stay ticked in the menu, so some people turn them off twice.
+    @Test(arguments: [0.2, 0.8, 2.3]) func surroundingsCanComeBackAfterTwoAttemptsToTurnThemOff(spaceGoes: Double) async {
+        for first in stride(from: 0.05, through: 2, by: 0.15) {
+            for second in stride(from: 0.05, through: 2, by: 0.15) {
+                let headset = PretendHeadset(pace: .init(spaceGoes: spaceGoes))
+                await headset.start()
+                headset.chooseSurroundings()
+                await headset.pass(seconds: 5)
+                headset.turnOffSurroundings()
+                await headset.pass(seconds: first)
+                headset.turnOffSurroundings()
+                await headset.pass(seconds: second)
+                headset.chooseSurroundings()
+                await headset.pass(seconds: 10)
+                #expect(headset.whatIsOpen == ["main", "surroundings"], "\(first) s and \(second) s: \(headset)")
+                #expect(headset.problems.isEmpty && headset.mishaps.isEmpty, "\(first) s and \(second) s: \(headset)")
+            }
+        }
+    }
+
     /// There'd be no way out of them, except for the Digital Crown.
     @Test func surroundingsGoWithTheWindow() async {
         let headset = PretendHeadset(pace: .init(spaceComes: 3))
