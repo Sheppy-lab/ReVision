@@ -22,7 +22,7 @@ final class TourTests: XCTestCase {
         let code = app.textFields["Code shown on your Mac"]
         XCTAssert(code.waitForExistence(timeout: Self.patience))
         let address = app.textFields["Or type its address, such as my-mac.local"]
-        if !address.waitForNonExistence(withTimeout: 30) {
+        if !address.waitForNonExistence(timeout: 30) {
             address.tap()
             address.typeText("127.0.0.1")
         }

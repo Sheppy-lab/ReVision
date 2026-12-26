@@ -54,7 +54,7 @@ jobs:
         run: |
           cat companion.log
           tail -n +1 screenshots/*.txt || true
-          for picture in screenshots/*.png; do
+          for picture in $(ls screenshots/*.png 2>/dev/null); do
             sips --resampleHeightWidthMax 900 -s format jpeg -s formatOptions 45 "$picture" --out small.jpg > /dev/null
             echo "PICTURE $(basename "$picture" .png)"
             base64 -b 4000 -i small.jpg
