@@ -974,11 +974,12 @@ def advertise(name: str, hostname: str, port: int) -> Optional[subprocess.Popen]
 
 
 def run_alongside(command: list) -> subprocess.Popen:
-    """Runs a program for as long as this one lives, even if this one crashes or is forced to quit.
+    """Keeps a program running for as long as this one lives, even if this one crashes or is forced to quit.
 
-    The shell around it waits on a pipe from here, and that closes in every case.
+    The shell around it waits on a pipe from here, and that closes in every case. The program itself may stop sooner:
+    dns-sd does when macOS restarts its Bonjour service.
     """
-    script = '"$@" & read -r _; kill $!'
+    script = 'while :; do "$@"; sleep 5; done & read -r _; kill 0'
     return subprocess.Popen(
         ["/bin/sh", "-c", script, "sh", *command], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL, start_new_session=True)

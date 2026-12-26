@@ -87,11 +87,11 @@ struct SavingTests {
     }
 
     @Test func theMacTurnsUpByItself() async {
-        mac.startLooking()
+        let looking = Task { await mac.look() }
         #expect(await eventually { mac.nearby.contains { $0.name == "Test Mac" && $0.address == TestCompanion.address } }, "\(mac.nearby)")
         #expect(!mac.isLookingForbidden)
-        mac.stopLooking()
-        #expect(mac.nearby.isEmpty)
+        looking.cancel()
+        #expect(await eventually { mac.nearby.isEmpty })
     }
 
     @Test func pairingAgainPicksUpWhereItStopped() async throws {

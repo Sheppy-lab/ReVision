@@ -201,6 +201,16 @@ class StartingTests(unittest.TestCase):
         self.assertIn("already running", said)
         self.assertTrue(half_finished.exists())
 
+    def test_its_announcement_starts_over_if_it_stops(self):
+        with tempfile.TemporaryDirectory() as folder:
+            log = Path(folder, "log")
+            announcement = companion.run_alongside(["sh", "-c", f"echo hello >> '{log}'"])
+            self.addCleanup(announcement.communicate)
+            limit = time.monotonic() + 20
+            while not log.exists() or log.read_text().count("hello") < 2:
+                self.assertLess(time.monotonic(), limit)
+                time.sleep(0.1)
+
     def test_its_announcement_ends_with_it_even_if_its_forced_to_quit(self):
         def answers():
             with socket.socket() as caller:

@@ -194,3 +194,44 @@ jobs:
           wc -l bonjour.log
           grep -E "\((dns-sd|ReVision|browse)" bonjour.log | cut -c1-260 | head -80
           grep -iE "policy|denied|mcast|multicast|network configuration|exit|starting" bonjour.log | cut -c1-260 | head -60
+
+  bonjour-again:
+    name: Like the real build (${{ matrix.runner }}, ${{ matrix.copy }})
+    if: contains(inputs.parts, 'again')
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(inputs.runners) }}
+        copy: [1, 2, 3]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - run: brew install ffmpeg
+      - name: Start a companion for the app to talk to
+        run: |
+          python3 companion/tests/demo_videos.py demo &
+          FAKE_CATALOG=$PWD/demo/catalog.json python3 companion/tests/serve_for_tests.py 8733 > companion.log 2>&1 &
+          python3 .github/screenshots.py screenshots > /dev/null 2>&1 &
+      - name: Find a simulator
+        run: |
+          device=$(xcrun simctl list devices available | grep -E '^ +Apple Vision Pro' | tail -1 | grep -oE '[0-9A-F]{8}-[0-9A-F-]{27}' || true)
+          [ -n "$device" ] || device=$(xcrun simctl create 'Apple Vision Pro' 'Apple Vision Pro')
+          echo "DEVICE=$device" >> "$GITHUB_ENV"
+      - name: Build
+        run: |
+          xcodebuild build-for-testing -project ReVision.xcodeproj -scheme ReVision -destination "platform=visionOS Simulator,id=$DEVICE" \
+            -derivedDataPath build | tail -1
+          xcrun --sdk xrsimulator swiftc -target arm64-apple-xros26.0-simulator .github/probe/browse.swift -o browse
+      - name: Start the simulator
+        run: |
+          xcrun simctl bootstatus "$DEVICE" -b | tail -1
+          for service in managedappdistributiond dt.AutomationModeUI; do
+            xcrun simctl spawn "$DEVICE" launchctl bootout "system/com.apple.$service" || true
+          done
+      - name: Test
+        run: |
+          xcodebuild test-without-building -only-testing:ReVisionTests/SavingTests -project ReVision.xcodeproj -scheme ReVision \
+            -destination "platform=visionOS Simulator,id=$DEVICE" -derivedDataPath build | grep -E "Test |↳" || true
+      - name: Why
+        run: bash .github/probe/why.sh "after the tests"

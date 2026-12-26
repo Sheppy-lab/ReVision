@@ -22,7 +22,6 @@ final class MacConnection {
     var isReachable = false
 
     @ObservationIgnored private var token: String?
-    @ObservationIgnored private var browser: NWBrowser?
 
     init() {
         token = Keychain.read("companion")
@@ -61,26 +60,30 @@ final class MacConnection {
 
     // MARK: Looking around
 
-    func startLooking() {
-        guard browser == nil else { return }
+    /// Looks for Macs that run the companion, until it's cancelled.
+    func look() async {
+        while !Task.isCancelled {
+            await lookOnce()
+            (nearby, isLookingForbidden) = ([], false)
+            try? await Task.sleep(for: .seconds(1))
+        }
+    }
+
+    /// Returns once it's cancelled, or when the system ends the search. It may do that while the headset is off.
+    private func lookOnce() async {
         let browser = NWBrowser(for: .bonjourWithTXTRecord(type: "_revision._tcp", domain: nil), using: .tcp)
         browser.browseResultsChangedHandler = { [weak self] results, _ in
             let macs = results.compactMap(Mac.init(result:)).sorted { $0.name < $1.name }
             MainActor.assumeIsolated { self?.nearby = macs }
         }
-        browser.stateUpdateHandler = { [weak self] state in
-            let isForbidden = if case .waiting(.dns(DNSServiceErrorType(kDNSServiceErr_PolicyDenied))) = state { true } else { false }
-            MainActor.assumeIsolated { self?.isLookingForbidden = isForbidden }
-        }
+        let (states, progress) = AsyncStream.makeStream(of: NWBrowser.State.self)
+        browser.stateUpdateHandler = { progress.yield($0) }
         browser.start(queue: .main)
-        self.browser = browser
-    }
-
-    func stopLooking() {
-        browser?.cancel()
-        browser = nil
-        nearby = []
-        isLookingForbidden = false
+        defer { browser.cancel() }
+        for await state in states {
+            isLookingForbidden = if case .waiting(.dns(DNSServiceErrorType(kDNSServiceErr_PolicyDenied))) = state { true } else { false }
+            if case .failed = state { return }
+        }
     }
 
     /// Reads an address someone typed, such as "my-mac.local" or "192.168.1.20:8733".

@@ -109,8 +109,7 @@ private struct PairingForm: View {
                 Text("Start ReVision Companion on your Mac, then type the 6-digit code it shows.")
             }
         }
-        .onAppear { model.mac.startLooking() }
-        .onDisappear { model.mac.stopLooking() }
+        .task { await model.mac.look() }
         .onChange(of: nearby) {
             // Picks the first Mac found, and lets go of one that went away.
             if !nearby.contains(where: { $0.address == chosen }), typedAddress.isEmpty { chosen = nearby.first?.address }
