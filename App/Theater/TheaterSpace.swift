@@ -16,6 +16,7 @@ private struct Theater: View {
     @Environment(\.dismissImmersiveSpace) private var dismissImmersiveSpace
     @State private var scene = TheaterScene()
     @State private var lights: EventSubscription?
+    @State private var isRemoteComing = false
 
     /// What Control Center shows. Its clock runs by itself, so a jump is worth telling but a tick isn't.
     private struct NowPlaying: Equatable {
@@ -35,12 +36,7 @@ private struct Theater: View {
             content.add(scene.root)
             lights = content.subscribe(to: SceneEvents.Update.self) { [scene] frame in scene.dim(over: frame.deltaTime) }
         }
-        .gesture(
-            TapGesture().targetedToAnyEntity().onEnded { _ in
-                // The remote can be closed like any window, so the screen has to be able to bring it back.
-                if model.windows.isEmpty { openWindow(id: SceneID.remote) } else { playback.togglePlaying() }
-            }
-        )
+        .gesture(TapGesture().targetedToAnyEntity().onEnded { _ in tapScreen() })
         .persistentSystemOverlays(model.space == .theater ? .hidden : .automatic)
         .onChange(of: arrangement, initial: true) { scene.arrange(arrangement, for: playback) }
         .onChange(of: model.recentering) { Task { await scene.faceViewer() } }
@@ -76,6 +72,18 @@ private struct Theater: View {
         return NowPlaying(
             isInTheater: model.space == .theater, item: playback.item?.id, isPlaying: playback.isPlaying, speed: playback.speed,
             duration: playback.duration, jumps: playback.jumps)
+    }
+
+    /// Plays or pauses. The remote can be closed like any window, though, so the screen has to be able to bring it back.
+    private func tapScreen() {
+        guard model.windows.isEmpty else { return model.playback.togglePlaying() }
+        guard !isRemoteComing else { return }  // it takes a moment, and people tap again
+        isRemoteComing = true
+        openWindow(id: SceneID.remote)
+        Task {
+            await wait { !model.windows.isEmpty }
+            isRemoteComing = false
+        }
     }
 
     /// Trades the big screen and its remote for the ordinary window.

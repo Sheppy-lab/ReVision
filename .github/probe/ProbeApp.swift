@@ -29,7 +29,7 @@ struct ProbeApp: App {
             return WindowPlacement(.above(remote))
         }
 
-        Window("Theater Remote", id: SceneID.remote) {
+        WindowGroup(id: SceneID.remote) {
             RemoteWindow()
                 .environment(model)
                 .modifier(Watched(name: "remote"))

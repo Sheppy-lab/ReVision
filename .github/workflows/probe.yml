@@ -231,10 +231,10 @@ jobs:
           done
       - name: Test
         run: |
-          xcodebuild test-without-building -only-testing:ReVisionTests/SavingTests -project ReVision.xcodeproj -scheme ReVision \
+          xcodebuild test-without-building -only-testing:ReVisionTests -project ReVision.xcodeproj -scheme ReVision \
             -destination "platform=visionOS Simulator,id=$DEVICE" -derivedDataPath build | grep -E "Test |↳" || true
       - name: Why
-        run: bash .github/probe/why.sh "after the tests"
+        run: bash .github/probe/why.sh
 
   walk:
     name: Walk through (${{ matrix.runner }})
