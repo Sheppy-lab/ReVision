@@ -135,3 +135,53 @@ jobs:
           bash look.sh "right after"
           sleep 60
           bash look.sh "three minutes after"
+
+  bonjour:
+    name: Can the app find the Mac (${{ matrix.runner }}, ${{ matrix.copy }})
+    if: contains(inputs.parts, 'bonjour')
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(inputs.runners) }}
+        copy: [1, 2]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - run: brew install ffmpeg
+      - name: Get ready
+        run: |
+          python3 companion/tests/demo_videos.py demo > demo.log 2>&1 &
+          python3 companion/tests/serve_for_tests.py 8733 > companion.log 2>&1 &
+          device=$(xcrun simctl list devices available | grep -E '^ +Apple Vision Pro' | tail -1 | grep -oE '[0-9A-F]{8}-[0-9A-F-]{27}' || true)
+          [ -n "$device" ] || device=$(xcrun simctl create 'Apple Vision Pro' 'Apple Vision Pro')
+          echo "DEVICE=$device" >> "$GITHUB_ENV"
+          ifconfig | grep -E "^[a-z]+[0-9]*:|inet |status" | cut -c1-120
+          bash .github/probe/look.sh "just started"
+      - name: Build
+        run: |
+          xcodebuild build-for-testing -project ReVision.xcodeproj -scheme ReVision -destination "platform=visionOS Simulator,id=$DEVICE" \
+            -derivedDataPath build | tail -1
+          xcrun --sdk xrsimulator swiftc -target arm64-apple-xros26.0-simulator .github/probe/browse.swift -o browse
+          mv browse browse-later; bash .github/probe/look.sh "after the build"; mv browse-later browse
+      - name: Start the simulator
+        run: |
+          xcrun simctl bootstatus "$DEVICE" -b | tail -1
+          bash .github/probe/look.sh "the simulator has started"
+      - name: Test
+        run: |
+          xcodebuild test-without-building -only-testing:ReVisionTests/SavingTests -project ReVision.xcodeproj -scheme ReVision \
+            -destination "platform=visionOS Simulator,id=$DEVICE" -derivedDataPath build | grep -E "Test |↳" || true
+          bash .github/probe/look.sh "after the tests"
+      - name: Announce it a second time
+        run: |
+          dns-sd -R "Second Mac" _revision._tcp local 8733 host=127.0.0.1 port=8733 > /dev/null 2>&1 &
+          sleep 3
+          bash .github/probe/look.sh "with a second announcement"
+      - name: What Bonjour says
+        if: always()
+        run: |
+          log show --last 35m --info --debug --style compact --predicate 'process == "mDNSResponder"' > bonjour.log 2>/dev/null || true
+          wc -l bonjour.log
+          grep -E "\((dns-sd|ReVision|browse)" bonjour.log | cut -c1-260 | head -80
+          grep -iE "policy|denied|mcast|multicast|network configuration|exit|starting" bonjour.log | cut -c1-260 | head -60
