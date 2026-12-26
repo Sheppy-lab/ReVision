@@ -11,6 +11,8 @@ final class TourTests: XCTestCase {
     private static let titles = ["Sunset from the pier", "Seven hours of aurora", "Swimming through a reef", "Alone in the desert"]
     /// Simulators on borrowed Macs can be very slow, and how fast this goes isn't what's being tested.
     private static let patience: TimeInterval = 300
+    /// How bright a dimmed room can be, next to how it was before.
+    private static let dimmed = 0.1...0.7
 
     @MainActor
     func test1PairAndSave() {
@@ -97,7 +99,7 @@ final class TourTests: XCTestCase {
         XCTAssert(card("Sunset", in: app).waitForExistence(timeout: Self.patience))
         let room = picture("6-1-room")?.wall ?? 0
         let options = enterTheater(with: "Sunset", in: app)
-        see("6-2-theater", "The screen should show the video, in a dimmed room") { $0.showsSunset && $0.wall < room * 0.7 }
+        see("6-2-theater", "The screen should show the video, in a dimmed room") { $0.showsSunset && Self.dimmed.contains($0.wall / room) }
 
         options.tap()
         for (index, seat) in ["Front row", "Cinema", "Lying down", "Plane seat"].enumerated() {
@@ -115,27 +117,32 @@ final class TourTests: XCTestCase {
         }
 
         // Leaving brings the window back, still playing the same video.
-        leaveTheater(in: app, picture: "9-window")
+        leaveTheater(in: app, picture: "8-4-window")
     }
 
+    /// A video that's all around takes the room's place, and the next ordinary one has to bring it back.
     @MainActor
     func test4WatchAllAround() {
-        var app = launch()
+        let app = launch()
+        XCTAssert(card("Sunset", in: app).waitForExistence(timeout: Self.patience))
+        let room = picture("9-1-room")?.wall ?? 0
         _ = enterTheater(with: "Swimming", in: app)
-        see("180", "The reef should be all around") { $0.showsReef }
-        app = launch()
+        see("9-2-180", "The reef should be all around") { $0.showsReef }
+        pressDigitalCrown(in: app)
+        open(back(in: app), toShow: card("Sunset", in: app))
+        _ = enterTheater(with: "Sunset", in: app)
+        see("9-3-room-again", "The room should be back, only dimmed") { $0.showsSunset && Self.dimmed.contains($0.wall / room) }
+        pressDigitalCrown(in: app)
+        open(back(in: app), toShow: card("Sunset", in: app))
         _ = enterTheater(with: "Alone", in: app)
-        see("360", "The desert should be all around") { $0.showsDesert }
+        see("9-4-360", "The desert should be all around") { $0.showsDesert }
     }
 
-    /// The Digital Crown closes the theater without asking the app, and whoever comes back later needs a window.
     @MainActor
     func test5PressTheDigitalCrown() {
         let app = launch()
         _ = enterTheater(with: "Sunset", in: app)
-        XCUIDevice.shared.press(.home)
-        XCTAssert(back(in: app).waitForExistence(timeout: Self.patience), "The video should be waiting in the window")
-        XCTAssert(anything("Leave theater", in: app).waitForNonExistence(timeout: Self.patience), "The remote should be gone")
+        pressDigitalCrown(in: app)
         expectPause(in: app)
         see("10-window", "The window should be where the viewer is looking") { $0.showsSunsetInPlayer }
     }
@@ -146,7 +153,7 @@ final class TourTests: XCTestCase {
         let app = launch()
         XCTAssert(anything("Surroundings", in: app).waitForExistence(timeout: Self.patience))
         let room = picture("11-1-room")?.wall ?? 0
-        let light = ["Off": 0.9...1.1, "Dimmed room": 0.1...0.7, "Stars": 0...0.1]
+        let light = ["Off": 0.9...1.1, "Dimmed room": Self.dimmed, "Stars": 0...0.1]
         for (index, choice) in ["Dimmed room", "Off", "Stars", "Off", "Dimmed room", "Stars", "Dimmed room", "Off"].enumerated() {
             choose(choice, in: app)
             see("11-\(index + 2)-\(choice)", "\(choice): that's not what's around the library") { light[choice]!.contains($0.wall / room) }
@@ -236,6 +243,14 @@ final class TourTests: XCTestCase {
         XCTAssert(captions.wait(for: \.isEnabled, toEqual: true, timeout: Self.patience), "The video should have captions")
         XCTAssertEqual(captions.value as? String, isOn ? "1" : "0", "Nobody has turned captions \(isOn ? "off" : "on")")
         return captions
+    }
+
+    /// Closes the theater without asking the app. Whoever comes back later needs a window.
+    @MainActor
+    private func pressDigitalCrown(in app: XCUIApplication) {
+        XCUIDevice.shared.press(.home)
+        XCTAssert(back(in: app).waitForExistence(timeout: Self.patience), "The video should be waiting in the window")
+        XCTAssert(anything("Leave theater", in: app).waitForNonExistence(timeout: Self.patience), "The remote should be gone")
     }
 
     /// Trades the theater for the window. While the video plays, the player's buttons may have faded, but not the video.

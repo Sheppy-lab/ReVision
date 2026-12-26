@@ -159,6 +159,20 @@ struct StageTests {
         #expect(headset.whatIsOpen == ["main"] && headset.isPlaying && headset.problems.isEmpty, "\(headset)")
     }
 
+    @Test(arguments: [false, true]) func theSpaceClosesEvenIfVisionOSNeverAnswers(isDeaf: Bool) async {
+        let headset = PretendHeadset()
+        await headset.start()
+        headset.watchInTheater()
+        await headset.pass(seconds: 10)
+        headset.neglectNextClosing(isDeaf: isDeaf)
+        headset.leave()
+        await headset.pass(seconds: 8)
+        #expect(headset.whatIsOpen == ["main"] && headset.isPlaying && headset.problems.isEmpty, "\(headset)")
+        headset.chooseSurroundings()
+        await headset.pass(seconds: 2)
+        #expect(headset.whatIsOpen == ["main", "surroundings"] && headset.problems.isEmpty, "\(headset)")
+    }
+
     @Test func theTheaterUsesSurroundingsThatAreStillComing() async {
         let headset = PretendHeadset(pace: .init(spaceComes: 3))
         await headset.start()
@@ -359,6 +373,7 @@ struct StageTests {
                     headset.turnOffSurroundings, headset.openFromHomeView, headset.getOutOfSorts, headset.missNextRequest,
                     { headset.look(.mixed) }, { headset.look(.full) }, { headset.look(.progressive) },
                     { headset.closeWindow(.main) }, { headset.closeWindow(.remote) },
+                    { headset.neglectNextClosing(isDeaf: true) }, { headset.neglectNextClosing(isDeaf: false) },
                 ]
                 for move in moves.shuffled(using: &dice) where move() { break }  // the first one that's possible at the moment
                 await headset.pass(seconds: .random(in: 0...1, using: &dice) * .random(in: 0...6, using: &dice))
@@ -394,6 +409,8 @@ private final class PretendHeadset: StageActions, @MainActor CustomStringConvert
     private(set) var mishaps: [String] = []
     /// Whether the next space won't open, for reasons of visionOS's own.
     private var isOutOfSorts = false
+    /// What visionOS will do with the next request to close the space: forget to answer it, or not even hear it.
+    private var isForgetful = false, isDeaf = false
     /// Whether visionOS will miss the next request for a window, or has. Once an evening is enough.
     private var isInattentive = false, wasInattentive = false
     /// The window that it missed a request for.
@@ -514,7 +531,7 @@ private final class PretendHeadset: StageActions, @MainActor CustomStringConvert
         guard space == .open else { return false }
         tell("Digital Crown")
         (wish, isCrownPressed) = (.closed, true)
-        clock.start { [self] in await closeSpace() }
+        clock.start { [self] in await letSpaceGo() }
         return true
     }
 
@@ -571,6 +588,12 @@ private final class PretendHeadset: StageActions, @MainActor CustomStringConvert
     @discardableResult func missNextRequest() -> Bool {
         guard !wasInattentive else { return false }
         (isInattentive, wasInattentive) = (true, true)
+        return true
+    }
+
+    @discardableResult func neglectNextClosing(isDeaf: Bool) -> Bool {
+        guard !self.isDeaf, !isForgetful else { return false }
+        if isDeaf { self.isDeaf = true } else { isForgetful = true }
         return true
     }
 
@@ -631,7 +654,7 @@ private final class PretendHeadset: StageActions, @MainActor CustomStringConvert
         spaces += 1
         await clock.sleep(for: .seconds(pace.spaceComes * 0.8))
         guard !isOutOfSorts else {
-            (space, isOutOfSorts, wish) = (.closed, false, .closed)
+            (space, isOutOfSorts, wish) = (.closed, false, nil)  // another request may be waiting for its turn
             return false
         }
         hasSpaceView = true
@@ -644,6 +667,13 @@ private final class PretendHeadset: StageActions, @MainActor CustomStringConvert
 
     func closeSpace() async {
         guard space == .open else { return }
+        let (wasDeaf, wasForgetful) = (isDeaf, isForgetful)
+        (isDeaf, isForgetful) = (false, false)
+        if !wasDeaf { await letSpaceGo() }
+        if wasDeaf || wasForgetful { await clock.sleep(for: .seconds(50)) }
+    }
+
+    private func letSpaceGo() async {
         space = .going
         await clock.sleep(for: .seconds(pace.spaceGoes))
         (space, hasSpaceView) = (.closed, false)
