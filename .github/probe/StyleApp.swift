@@ -81,18 +81,17 @@ struct Control: View {
 
     private func pause(_ milliseconds: Int) async { try? await Task.sleep(for: .milliseconds(milliseconds)) }
 
-    /// late N: the style changes N ms after asking for the space. after N: N ms after the space has opened. twice N: it changes back N ms later. closing N: the space
-    /// closes N ms after a change. again N: it opens again in another style, N ms after it has closed.
+    /// closing N: the space closes N ms after a change. twice N: it changes back N ms later. after N: it changes N ms after the space has opened.
     private static let cases: [(way: String, before: Look, after: Look, delay: Int)] = {
         var all: [(way: String, before: Look, after: Look, delay: Int)] = []
-        for delay in [0, 100, 300] { all += [("late", .mixed, .full, delay), ("late", .full, .mixed, delay)] }
-        for delay in [1000, 300, 100, 0] { all.append(("after", .mixed, .full, delay)) }
-        for delay in [1000, 100, 0] { all += [("after", .full, .mixed, delay), ("after", .mixed, .progressive, delay)] }
-        for delay in [1000, 300, 100, 0] { all += [("closing", .mixed, .full, delay), ("closing", .full, .mixed, delay)] }
-        for delay in [500, 0] { all += [("again", .mixed, .full, delay), ("again", .full, .mixed, delay)] }
-        for delay in [2000, 1200, 800, 500, 300, 100] { all += [("twice", .mixed, .full, delay), ("twice", .full, .mixed, delay)] }
-        for delay in [1200, 500, 100] { all += [("twice", .mixed, .progressive, delay), ("twice", .progressive, .mixed, delay)] }
-        return all
+        for delay in [2500, 2000, 1500, 1000, 600, 300] {
+            all += [("closing", .mixed, .full, delay), ("closing", .full, .mixed, delay), ("closing", .mixed, .progressive, delay), ("closing", .progressive, .mixed, delay)]
+        }
+        for delay in [3000, 2000, 1500] {
+            all += [("twice", .mixed, .progressive, delay), ("twice", .progressive, .mixed, delay), ("twice", .full, .progressive, delay), ("twice", .progressive, .full, delay)]
+        }
+        for delay in [2000, 1000, 500] { all += [("after", .mixed, .full, delay), ("after", .mixed, .progressive, delay)] }
+        return all + all.filter { $0.way != "twice" }.reversed()
     }()
 
     private func run() async {
@@ -115,78 +114,75 @@ struct Control: View {
         if case .opened = result { Probe.log("    open") } else { Probe.log("    didn't open: \(result)") }
     }
 
+    private var hasSpace: Bool { UIApplication.shared.connectedScenes.contains { $0.session.role.rawValue.contains("Immersive") } }
+
+    /// Asks up to three times for the space to close, and tells how that went.
     private func close() async -> String {
-        let began = Date.now
-        await closeSpace()
-        return String(format: "closed in %.2f s", Date.now.timeIntervalSince(began))
+        var report: [String] = []
+        for attempt in 1...3 {
+            Watchdog.stillHere()
+            let began = Date.now
+            var returned: Double?, gone: Double?
+            Task {
+                await closeSpace()
+                returned = Date.now.timeIntervalSince(began)
+            }
+            while Date.now.timeIntervalSince(began) < 8, returned == nil || gone == nil {
+                if gone == nil, !hasSpace { gone = Date.now.timeIntervalSince(began) }
+                await pause(20)
+            }
+            func text(_ time: Double?) -> String { time.map { String(format: "after %.2f s", $0) } ?? "NEVER" }
+            report.append("\(attempt == 1 ? "" : "try \(attempt): ")gone \(text(gone)), returned \(text(returned))")
+            if gone != nil { break }
+        }
+        return report.joined(separator: "; ")
     }
 
     private func visit(_ way: String, _ before: Look, _ after: Look, _ delay: Int, name: String) async {
-        var result = ""
-        if way == "late" {
-            probe.look = before
-            await pause(100)
-            let opening = Task { _ = await openSpace(id: "space") }
-            if delay > 0 { await pause(delay) }
-            probe.look = after
-            await opening.value
-            Probe.log("    open")
-        } else {
-            await open(as: before)
-        }
-        if way != "after", way != "late" { await pause(3000) }
-        switch way {
-        case "late":
-            break
-        case "after":
-            if delay > 0 { await pause(delay) }
-            probe.look = after
-        case "twice":
-            probe.look = after
-            await pause(delay)
-            probe.look = before
-        case "closing":
-            probe.look = after
-            if delay > 0 { await pause(delay) }
-            result = await close()
-            await pause(2000)
-            Probe.log("CLOSED \(name): \(await sight(name + "-first-closed"))")
-            result += ", then "
-            await open(as: before)
-        default:
-            result = await close() + ", then "
-            if delay > 0 { await pause(delay) }
-            await open(as: after)
-        }
-        await pause(3000)
-        let wanted = ["late", "after", "again"].contains(way) ? after : before
-        let seen = await sight(name)
-        Watchdog.stillHere()
-        result += "should be \(wanted): \(seen)"
-        Probe.log("    " + result)
-        result += "; " + (await close())
-        await pause(2000)
-        // Is the room back? If not, does another visit help?
-        var room = await sight(name + "-closed")
-        Probe.log("CLOSED \(name): \(room)")
-        for _ in 0..<2 where room.contains("picture 00000000") {
-            Watchdog.stillHere()
-            await open(as: .mixed)
+        await open(as: before)
+        if way != "after" { await pause(3000) } else { await pause(delay) }
+        probe.look = after
+        var seen = ""
+        if way != "closing" {
+            if way == "twice" {
+                await pause(delay)
+                probe.look = before
+            }
             await pause(3000)
-            _ = await close()
-            await pause(2000)
-            room = await sight(name + "-closed-again")
-            Probe.log("CLOSED AGAIN \(name): \(room)")
+            seen = "should be \(way == "twice" ? before : after): \(await sight(name)); "
+        } else {
+            await pause(delay)
+        }
+        let closing = await close()
+        await pause(2000)
+        // Is the room back? If not, does it take longer, or does another visit help?
+        var room = await sight(name + "-closed")
+        if room.contains("picture 00000000") {
+            await pause(8000)
+            room += "; 8 s later: \(await sight(name + "-closed-later"))"
+            if room.hasSuffix("no scene"), room.components(separatedBy: "picture 00000000").count > 2 {
+                await open(as: .mixed)
+                await pause(3000)
+                let again = await close()
+                await pause(2000)
+                room += "; after another visit (\(again)): \(await sight(name + "-closed-again"))"
+            }
         }
         Watchdog.stillHere()
-        Probe.log("RESULT \(way) \(delay): \(before) to \(after): \(result)")
+        Probe.log("RESULT \(number(of: name)) \(way) \(delay): \(before) to \(after): \(seen)\(closing); then \(room)")
+        if hasSpace {
+            print("STYLE HUNG")
+            Watchdog.leave()
+        }
     }
+
+    private func number(of name: String) -> Substring { name.prefix { $0 != "-" } }
 
     /// What the Mac sees, as three rows of eight fields from 0 for black to 9 for white, and what visionOS says about the scene.
     private func sight(_ name: String) async -> String {
         var request = URLRequest(url: URL(string: "http://127.0.0.1:8734/")!.appending(path: name))
         request.httpMethod = "POST"
-        request.timeoutInterval = 60
+        request.timeoutInterval = 25
         let bytes = [UInt8]((try? await URLSession.shared.data(for: request))?.0 ?? Data())
         guard bytes.count == 36 * 64 * 3 else { return "amount \(probe.amount), no picture (\(bytes.count) bytes)\(settings)" }
         var rows: [String] = []
@@ -231,7 +227,7 @@ nonisolated enum Watchdog {
         Thread.detachNewThread {
             while true {
                 Thread.sleep(forTimeInterval: 1)
-                guard Date.now.timeIntervalSince(last) > 40 else { continue }
+                guard Date.now.timeIntervalSince(last) > 90 else { continue }
                 print("STYLE HUNG")
                 leave()
             }

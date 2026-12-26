@@ -66,8 +66,8 @@ public final class Stage {
     public private(set) var request: Request?
     /// Someone asked for the main window back. The theater sees to it.
     public private(set) var isLeaving = false
-    /// The style that visionOS is told of. It can lag behind `wantedStyle`.
-    public private(set) var style = Style.mixed
+    /// The style that visionOS should be told of. It can lag behind `wantedStyle`.
+    private(set) var style = Style.mixed
     /// The windows that are open, by what visionOS calls them.
     private var windows: [String: Window] = [:]
 
@@ -79,6 +79,8 @@ public final class Stage {
     @ObservationIgnored private var closers = 0
     /// Whether the viewer wants surroundings. The last ones may still be closing when they do again.
     @ObservationIgnored private var wantsBackdrop = false
+    /// The style that visionOS really knows of. It can lag behind `style`.
+    @ObservationIgnored private var knownStyle = Style.mixed
     /// How many reasons there are to leave the style alone for now.
     @ObservationIgnored private var styleHolds = 0
 
@@ -150,6 +152,13 @@ public final class Stage {
 
     public var wantedStyle: Style { suitableStyle(space) }
 
+    /// For the app's list of scenes, which is how visionOS learns of the style. SwiftUI goes through that when it gets round to it,
+    /// and while the main window is changing, that can take a second.
+    public func tellStyle() -> Style {
+        knownStyle = style
+        return style
+    }
+
     /// Tells visionOS of another style, but only when it can take that. It loses a change that comes while the space is opening,
     /// and one that comes soon after another can leave everything black.
     public func updateStyle() {
@@ -161,11 +170,14 @@ public final class Stage {
     private func holdStyle() {
         styleHolds += 1
         start {
+            await self.untilStyleIsKnown()
             await self.sleep(.seconds(2))
             self.styleHolds -= 1
             self.updateStyle()
         }
     }
+
+    private func untilStyleIsKnown() async { await wait(atMost: 5) { knownStyle == style } }
 
     // MARK: Taking each other's place
 
@@ -245,7 +257,8 @@ public final class Stage {
     private func openSpace(with actions: some StageActions) async -> Bool {
         styleHolds += 1
         style = wantedStyle
-        await sleep(.milliseconds(100))  // The space opens in the style that visionOS knows, and it takes a moment to hear of a new one.
+        await untilStyleIsKnown()  // The space opens in the one that visionOS knows, whatever it's told in the meantime.
+        await sleep(.milliseconds(100))
         let isOpen = await actions.openSpace()
         holdStyle()
         styleHolds -= 1
