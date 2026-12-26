@@ -49,16 +49,22 @@ struct VisitsApp: App {
         WindowGroup(id: "main") { Control() }
             .defaultSize(width: 500, height: 200)
 
+        // One way in each app, so that one that doesn't work can't spoil the others.
+        #if BINDING
         ImmersiveSpace(id: "all") { Inside() }
-            .immersionStyle(selection: .constant(told().style), in: .mixed, .full, Look.partly)
-        ImmersiveSpace(id: "binding") { Inside() }
             .immersionStyle(selection: $probe.style, in: .mixed, .full, Look.partly)
-        ImmersiveSpace(id: "only") { Inside() }
-            .immersionStyle(selection: .constant(probe.look.style), in: probe.look.style)
-        ImmersiveSpace(id: "flat") { Inside() }
-            .immersionStyle(selection: .constant((probe.look == .full ? Look.full : Look.mixed).style), in: .mixed, .full)
+        #elseif ONLY
+        ImmersiveSpace(id: "all") { Inside() }
+            .immersionStyle(selection: .constant(told().style), in: probe.look.style)
+        #elseif SPACES
+        ImmersiveSpace(id: "all") { Inside() }
+            .immersionStyle(selection: .constant((told() == .full ? Look.full : Look.mixed).style), in: .mixed, .full)
         ImmersiveSpace(id: "around") { Inside() }
             .immersionStyle(selection: .constant(Look.partly), in: Look.partly)
+        #else
+        ImmersiveSpace(id: "all") { Inside() }
+            .immersionStyle(selection: .constant(told().style), in: .mixed, .full, Look.partly)
+        #endif
     }
 
     private func told() -> Look {
@@ -106,11 +112,7 @@ struct Control: View {
             probe.look = looks[0]
             await pause(Probe.way == "early" ? 3000 : 100)
             probe.amounts = []
-            let id = switch Probe.way {
-            case "binding", "only": Probe.way
-            case "spaces": looks[0] == .progressive ? "around" : "flat"
-            default: "all"
-            }
+            let id = Probe.way == "spaces" && looks[0] == .progressive ? "around" : "all"
             let result = await openSpace(id: id)
             if case .opened = result { Probe.log("    open") } else { Probe.log("    didn't open: \(result)") }
             await pause(4000)

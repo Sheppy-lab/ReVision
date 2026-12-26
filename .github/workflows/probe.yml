@@ -458,11 +458,19 @@ jobs:
         run: |
           limited() { perl -e 'alarm shift; exec @ARGV' "$@"; }
           limited 120 xcrun simctl install "$DEVICE" "$(find "$PWD/build/Build/Products" -maxdepth 2 -name ReVision.app | head -1)"
-          for way in all only spaces binding early; do
+          for way in spaces only all binding early; do
             echo "=== $way"; date +%T; uptime
-            limited 600 xcrun simctl launch --console-pty "$DEVICE" com.sheppylab.ReVision visits $way > part.log 2>&1 < /dev/null || true
-            grep -aE "STYLE|atal|rror" part.log | cut -c1-700
-            limited 30 xcrun simctl terminate "$DEVICE" com.sheppylab.ReVision || true
+            xcodebuild build -project ReVision.xcodeproj -scheme ReVision -configuration Release -destination "platform=visionOS Simulator,id=$DEVICE" \
+              -derivedDataPath build SWIFT_ACTIVE_COMPILATION_CONDITIONS="$(tr a-z A-Z <<< $way)" | grep -E "error:|\*\* " | sort -u
+            limited 120 xcrun simctl install "$DEVICE" "$(find "$PWD/build/Build/Products" -maxdepth 2 -name ReVision.app | head -1)"
+            for _ in 1 2 3; do
+              limited 600 xcrun simctl launch --console-pty "$DEVICE" com.sheppylab.ReVision visits $way > part.log 2>&1 || true
+              grep -aE "STYLE|atal|rror" part.log | cut -c1-700
+              grep -aq "VISIT 1" part.log && break
+              echo "=== it ended early"; tail -20 part.log | cut -c1-300; sleep 15
+              python3 .github/probe/crash.py ~/Library/Logs/DiagnosticReports/ReVision-*.ips || true
+            done
+            limited 30 xcrun simctl terminate "$DEVICE" com.sheppylab.ReVision > /dev/null 2>&1 || true
             sleep 5
           done
       - name: Print some of the pictures
