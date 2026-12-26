@@ -360,6 +360,49 @@ jobs:
             xcrun simctl terminate "$DEVICE" com.sheppylab.ReVision 2>/dev/null || true
           done
 
+  style:
+    name: Which style a space opens in (${{ matrix.runner }})
+    if: contains(inputs.parts, 'style')
+    env:
+      DEVELOPER_DIR: ${{ matrix.runner == 'macos-15' && '/Applications/Xcode_26.3.app/Contents/Developer' || '/Applications/Xcode.app/Contents/Developer' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(inputs.runners) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build
+        run: |
+          python3 .github/screenshots.py screenshots > /dev/null 2>&1 &
+          device=$(xcrun simctl list devices available | grep -E '^ +Apple Vision Pro' | tail -1 | grep -oE '[0-9A-F]{8}-[0-9A-F-]{27}' || true)
+          [ -n "$device" ] || device=$(xcrun simctl create 'Apple Vision Pro' 'Apple Vision Pro')
+          echo "DEVICE=$device" >> "$GITHUB_ENV"
+          cp .github/probe/StyleApp.swift App/ReVisionApp.swift
+          set -o pipefail
+          xcodebuild build -project ReVision.xcodeproj -scheme ReVision -configuration Release -destination "platform=visionOS Simulator,id=$device" \
+            -derivedDataPath build | grep -E "error:|warning:|\*\* " | sort -u | tee build.log || { grep "error:" build.log | sed -E 's/^.*\/(App|AppTests|UITests)\//::error::\1\//'; exit 1; }
+      - name: Start the simulator
+        run: xcrun simctl bootstatus "$DEVICE" -b | tail -1
+      - name: Measure
+        run: |
+          xcrun simctl install "$DEVICE" "$(find "$PWD/build/Build/Products" -maxdepth 2 -name ReVision.app | head -1)"
+          for way in constant binding; do
+            echo "=== $way"; uptime
+            perl -e 'alarm 1300; exec @ARGV' xcrun simctl launch --console-pty "$DEVICE" com.sheppylab.ReVision style $way 2>&1 | grep -E "STYLE|atal|rror" | cut -c1-900 || true
+            xcrun simctl terminate "$DEVICE" com.sheppylab.ReVision 2>/dev/null || true
+          done
+      - name: Print some of the pictures
+        if: always()
+        run: |
+          ls -tr screenshots/*.png | head -10 | while read -r picture; do
+            sips --resampleHeightWidthMax 500 -s format jpeg -s formatOptions 40 "$picture" --out small.jpg > /dev/null
+            echo "PICTURE $(basename "$picture" .png)"
+            base64 -b 4000 -i small.jpg
+            echo "END PICTURE"
+          done
+
   full:
     name: The whole app job (${{ matrix.runner }})
     if: contains(inputs.parts, 'full')
