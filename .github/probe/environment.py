@@ -1,5 +1,6 @@
 """Temporary. Has the app say which style the theater should have and how much of the room is hidden. A video that's all around
 hides 70 percent of it here instead of everything, or it couldn't be told from the full style."""
+import os
 from pathlib import Path
 
 
@@ -13,6 +14,10 @@ def edit(path, *swaps):
 
 
 edit("App/ReVisionApp.swift", (".progressive(0.01...1, initialAmount: 1)", ".progressive(0.01...1, initialAmount: 0.7)"))
+# Is it the other setting that keeps the room away on visionOS 26?
+if os.environ.get("ALONE") == "true":
+    edit("App/ReVisionApp.swift", ("        .immersiveEnvironmentBehavior(.coexist)  // the room may as well be Mount Hood\n", ""),
+         ("if #available(visionOS 27, *) { .fromAllAround } else { .full }", ".fromAllAround"))
 for path in ["App/AppModel.swift", "App/Theater/TheaterSpace.swift", "App/ReVisionApp.swift", "App/SceneActions.swift"]:
     edit(path, ("import SwiftUI\n", "import SwiftUI\nimport os\n"))
 # When does the app set the style, when does visionOS hear of it, and when does the space open and close?
