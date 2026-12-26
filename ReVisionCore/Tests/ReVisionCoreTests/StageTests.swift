@@ -342,6 +342,46 @@ struct StageTests {
         }
     }
 
+    /// The system's player shows a video that's all around in a space of its own, and visionOS only has room for one.
+    @Test(arguments: [0.1, 0.8, 3]) func theTheaterWaitsUntilThePlayersSpaceIsGone(after seconds: Double) async {
+        let headset = PretendHeadset(pace: .init(spaceGoes: 2))
+        await headset.start()
+        headset.look(.progressive)
+        headset.watchInWindow()
+        await headset.pass(seconds: seconds)
+        for _ in 0..<2 {
+            headset.watchInTheater()
+            await headset.pass(seconds: 15)
+            #expect(headset.whatIsOpen == ["remote", "theater"] && headset.isPlaying && headset.problems.isEmpty, "\(headset)")
+            headset.leave()
+            await headset.pass(seconds: 15)
+            #expect(headset.whatIsOpen == ["main", "the player's space"] && headset.isPlaying && headset.problems.isEmpty, "\(headset)")
+        }
+        // The Digital Crown ends the player's space too, and the app has nothing to do with that.
+        let pauses = headset.pauses
+        headset.pressDigitalCrown()
+        await headset.pass(seconds: 5)
+        #expect(headset.whatIsOpen == ["main"] && headset.pauses == pauses && headset.problems.isEmpty && headset.mishaps.isEmpty, "\(headset)")
+    }
+
+    @Test func surroundingsMakeWayForThePlayersSpace() async {
+        let headset = PretendHeadset()
+        await headset.start()
+        headset.look(.progressive)
+        for _ in 0..<2 {
+            headset.chooseSurroundings()
+            await headset.pass(seconds: 5)
+            #expect(headset.whatIsOpen == ["main", "surroundings"], "\(headset)")
+            headset.watchInWindow()
+            await headset.pass(seconds: 5)
+            #expect(headset.whatIsOpen == ["main", "the player's space"] && headset.stage.space == .closed && headset.isPlaying, "\(headset)")
+        }
+        headset.watchInTheater()
+        await headset.pass(seconds: 15)
+        #expect(headset.whatIsOpen == ["remote", "theater"] && headset.isPlaying, "\(headset)")
+        #expect(headset.problems.isEmpty && headset.mishaps.isEmpty, "\(headset)")
+    }
+
     @Test(arguments: [0.1, 1, 2, 5]) func aWindowThatSomeoneClosesStaysClosed(after seconds: Double) async {
         let headset = PretendHeadset()
         await headset.start()
@@ -522,8 +562,8 @@ private final class PretendHeadset: StageActions, @MainActor CustomStringConvert
     private var closedByViewer: Set<Stage.Window> = []
     /// What the last thing that the viewer did should lead to, unless either would do.
     private var wish: Stage.Space? = .closed
-    /// Whether it's the Digital Crown that has closed the space, or is about to.
-    private var isCrownPressed = false
+    /// Whether it's the Digital Crown or the system's player that has closed the space, or is about to.
+    private var isTakenAway = false
     /// The window that the viewer has just asked for. Until it's there the app doesn't know, and may open one as well.
     private var surprise: String?
     /// Whether the space's view is there. It is before the space has quite opened.
@@ -637,7 +677,7 @@ private final class PretendHeadset: StageActions, @MainActor CustomStringConvert
         guard space == .open else { return false }
         tell("Digital Crown")
         // If the app has asked for that too, it can't tell who it was. Then surroundings that have been picked since still come.
-        (wish, isCrownPressed) = (unanswered > 0 && wish == .backdrop ? nil : .closed, true)
+        (wish, isTakenAway) = (unanswered > 0 && wish == .backdrop ? nil : .closed, true)
         clock.start { [self] in await letSpaceGo() }
         return true
     }
@@ -646,7 +686,7 @@ private final class PretendHeadset: StageActions, @MainActor CustomStringConvert
         guard hasOpen(.main), stage.space != .theater || stage.isLeaving else { return false }
         tell("surroundings")
         hasVideo = false  // only the library offers them
-        wish = isCrownPressed && space == .going ? nil : .backdrop  // the app may not know of that yet
+        wish = isTakenAway && space == .going ? nil : .backdrop  // the app may not know of that yet
         clock.start { [self] in await stage.openBackdrop(with: self) }
         return true
     }
@@ -759,7 +799,7 @@ private final class PretendHeadset: StageActions, @MainActor CustomStringConvert
 
     func openSpace() async -> Bool {
         guard space == .closed, playerSpace == .closed else { return false }
-        (space, style, lastChangeOfStyle, isCrownPressed) = (.coming, knownStyle, clock.now, false)
+        (space, style, lastChangeOfStyle, isTakenAway) = (.coming, knownStyle, clock.now, false)
         spaces += 1
         await clock.sleep(for: .seconds(pace.spaceComes * 0.8))
         guard !isOutOfSorts else {
@@ -795,7 +835,10 @@ private final class PretendHeadset: StageActions, @MainActor CustomStringConvert
     /// The system's player shows a video all around by itself.
     private func openPlayerSpace() async {
         if wish == .backdrop { wish = nil }  // there's no need for surroundings any more
-        if space == .open, playerTakesOver { await letSpaceGo() }
+        if space == .open, playerTakesOver {
+            isTakenAway = true
+            await letSpaceGo()
+        }
         guard space == .closed, playerSpace == .closed else { return }
         playerSpace = .coming
         playerSpaces += 1
