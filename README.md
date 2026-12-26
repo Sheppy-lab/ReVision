@@ -48,6 +48,7 @@ With a free Apple Account, the installed app stops opening after seven days. Pre
 
 - YouTube's terms don't allow downloading outside its own apps, even with Premium. ReVision is for watching on your own headset, and it couldn't go on the App Store.
 - The companion never uses your Google account, so it only sees what a signed-out visitor sees. Private, members-only and copy-protected videos can't be saved.
+- Before a trip, open ReVision and wait until everything has moved from the list of downloads into your library. The Mac carries on while the headset is off, but a video only starts copying over while ReVision is open.
 - Only paired headsets can use the companion. It deletes its copy of a video once the headset has it, or after three days.
 
 ## Working on it

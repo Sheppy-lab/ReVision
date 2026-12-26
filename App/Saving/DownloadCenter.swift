@@ -24,6 +24,8 @@ final class DownloadCenter {
         let saved = try? JSONDecoder().decode([PendingDownload].self, from: Data(contentsOf: file))
         downloads = saved ?? []
         transfers.onEvent = { [weak self] id, event in self?.handle(event, for: id) }
+        // Before anything waits for the Mac, which may be far away by now.
+        if downloads.contains(where: { $0.stage == .copying }) { transfers.reconnect() }
         downloads.forEach { work(on: $0.id) }
     }
 

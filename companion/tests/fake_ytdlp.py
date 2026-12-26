@@ -18,7 +18,8 @@ if "--version" in sys.argv:
 
 folder = Path(sys.argv[sys.argv.index("--paths") + 1])
 video_id = sys.argv[-1][-11:]
-catalog = json.loads(Path(os.environ["FAKE_CATALOG"]).read_text()) if "FAKE_CATALOG" in os.environ else {}
+catalog_file = Path(os.environ.get("FAKE_CATALOG", ""))
+catalog = json.loads(catalog_file.read_text()) if catalog_file.is_file() else {}
 known = catalog.get(video_id, {})
 
 

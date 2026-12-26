@@ -22,6 +22,11 @@ final class TransferSession: NSObject {
         self.identifier = identifier
     }
 
+    /// Asks the system for anything that finished while ReVision wasn't running. It arrives through `onEvent`.
+    func reconnect() {
+        _ = session
+    }
+
     /// Starts copying, unless a copy of the same video is still going from an earlier launch.
     func copy(_ id: UUID, with request: URLRequest) async {
         guard await task(for: id) == nil else { return }
