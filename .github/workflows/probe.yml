@@ -384,21 +384,31 @@ jobs:
           xcodebuild build -project ReVision.xcodeproj -scheme ReVision -configuration Release -destination "platform=visionOS Simulator,id=$device" \
             -derivedDataPath build | grep -E "error:|warning:|\*\* " | sort -u | tee build.log || { grep "error:" build.log | sed -E 's/^.*\/(App|AppTests|UITests)\//::error::\1\//'; exit 1; }
       - name: Start the simulator
-        run: xcrun simctl bootstatus "$DEVICE" -b | tail -1
+        run: |
+          xcrun simctl bootstatus "$DEVICE" -b | tail -1
+          for service in managedappdistributiond dt.AutomationModeUI; do
+            xcrun simctl spawn "$DEVICE" launchctl bootout "system/com.apple.$service" || true
+          done
+          # Until it has calmed down, at most eight minutes.
+          for _ in $(seq 48); do
+            load=$(sysctl -n vm.loadavg | awk '{ print int($2) }'); [ "$load" -lt 12 ] && break; sleep 10
+          done
+          uptime
       - name: Measure
         run: |
           limited() { perl -e 'alarm shift; exec @ARGV' "$@"; }
           limited 120 xcrun simctl install "$DEVICE" "$(find "$PWD/build/Build/Products" -maxdepth 2 -name ReVision.app | head -1)"
           next=0
-          for round in $(seq 1 15); do
+          for round in $(seq 1 8); do
             echo "=== round $round from case $next"; date +%T; uptime
-            limited 900 xcrun simctl launch --console-pty "$DEVICE" com.sheppylab.ReVision style $next > part.log 2>&1 < /dev/null || true
+            limited 2400 xcrun simctl launch --console-pty "$DEVICE" com.sheppylab.ReVision style $next > part.log 2>&1 < /dev/null || true
             grep -aE "STYLE|atal|rror" part.log | cut -c1-900
             grep -aq "all done" part.log && break
             last=$(grep -aoE "CASE [0-9]+" part.log | tail -1 | grep -oE "[0-9]+" || true)
             next=$(( ${last:-$next} + 1 ))
             limited 60 xcrun simctl shutdown "$DEVICE" || killall -9 Simulator com.apple.CoreSimulator.CoreSimulatorService || true
-            limited 300 xcrun simctl bootstatus "$DEVICE" -b | tail -1
+            limited 300 xcrun simctl bootstatus "$DEVICE" -b > boot.log 2>&1 || true
+            sleep 60
           done
       - name: Print some of the pictures
         if: always()

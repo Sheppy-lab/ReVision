@@ -85,17 +85,17 @@ struct Control: View {
     /// twice N: it changes back N ms later. after N: it changes N ms after the space has opened.
     private static let cases: [(way: String, before: Look, after: Look, delay: Int)] = {
         var all: [(way: String, before: Look, after: Look, delay: Int)] = []
+        for delay in [2000, 1500, 3000] {
+            all += [("twice", .mixed, .progressive, delay), ("twice", .progressive, .mixed, delay), ("twice", .full, .progressive, delay), ("twice", .progressive, .full, delay)]
+        }
         for delay in [200, 50, 400] {
             all += [("meanwhile", .mixed, .full, delay), ("meanwhile", .full, .mixed, delay), ("meanwhile", .mixed, .progressive, delay), ("meanwhile", .progressive, .mixed, delay)]
         }
-        for delay in [2500, 2000, 1500, 1000, 600, 300] {
+        for delay in [600, 300, 2000, 1000] {
             all += [("closing", .mixed, .full, delay), ("closing", .full, .mixed, delay), ("closing", .mixed, .progressive, delay), ("closing", .progressive, .mixed, delay)]
         }
-        for delay in [3000, 2000, 1500] {
-            all += [("twice", .mixed, .progressive, delay), ("twice", .progressive, .mixed, delay), ("twice", .full, .progressive, delay), ("twice", .progressive, .full, delay)]
-        }
         for delay in [2000, 1000, 500] { all += [("after", .mixed, .full, delay), ("after", .mixed, .progressive, delay)] }
-        return all + all.filter { $0.way != "twice" }.reversed()
+        return all + all.reversed()
     }()
 
     private func run() async {
