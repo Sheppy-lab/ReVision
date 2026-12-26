@@ -32,17 +32,20 @@ public struct LibraryStore: Sendable {
     }
 
     /// Moves a finished file into the library.
+    ///
+    /// The video goes in last. If the app is stopped halfway, that leaves a few small files behind instead of
+    /// gigabytes that nothing knows about.
     public func add(_ item: SavedVideo, movingMediaFrom source: URL, thumbnail: Data?) throws {
         let folder = folder(for: item.id)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         do {
+            try thumbnail?.write(to: thumbnailURL(for: item.id))
+            try save(item)
             let destination = mediaURL(for: item)
             if FileManager.default.fileExists(atPath: destination.path) {
                 try FileManager.default.removeItem(at: destination)
             }
             try FileManager.default.moveItem(at: source, to: destination)
-            try thumbnail?.write(to: thumbnailURL(for: item.id))
-            try save(item)
         } catch {
             try? FileManager.default.removeItem(at: folder)
             throw error

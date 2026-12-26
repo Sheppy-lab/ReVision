@@ -18,7 +18,8 @@ enum Keychain {
         query[kSecValueData] = Data(value.utf8)
         // Background copies need the token while the headset is locked.
         query[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        SecItemAdd(query as CFDictionary, nil)
+        let status = SecItemAdd(query as CFDictionary, nil)
+        if status != errSecSuccess { logger.error("The Keychain didn't take the Mac's token: \(status)") }
     }
 
     private static func query(for account: String) -> [CFString: Any] {

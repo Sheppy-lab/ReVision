@@ -8,6 +8,17 @@ struct TheaterSpace: View {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismissWindow) private var dismissWindow
     @State private var scene = TheaterScene()
+    @State private var headphones = HeadphoneControls()
+
+    /// What Control Center shows. Its clock runs by itself, so a jump is worth telling but a tick isn't.
+    private struct NowPlaying: Equatable {
+        var isInTheater: Bool
+        var item: SavedVideo.ID?
+        var isPlaying: Bool
+        var speed: Float
+        var duration: Double
+        var jumps: Int
+    }
 
     var body: some View {
         let viewing = model.preferences.viewing
@@ -29,14 +40,27 @@ struct TheaterSpace: View {
         .persistentSystemOverlays(model.space == .theater ? .hidden : .automatic)
         .onChange(of: arrangement, initial: true) { scene.arrange(arrangement, for: playback) }
         .onChange(of: model.recentering) { Task { await scene.faceViewer() } }
+        .onChange(of: nowPlaying, initial: true) { _, now in
+            guard now.isInTheater else { return headphones.turnOff() }
+            headphones.turnOn(for: playback)
+            headphones.update(from: playback, thumbnail: playback.item.map(model.library.thumbnailURL))
+        }
         .task { await scene.faceViewer() }
         .task { await scene.followPicture(of: playback) }
         .onAppear { if model.space == .closed { model.space = .backdrop } }
         .onDisappear(perform: closed)
     }
 
+    private var nowPlaying: NowPlaying {
+        let playback = model.playback
+        return NowPlaying(
+            isInTheater: model.space == .theater, item: playback.item?.id, isPlaying: playback.isPlaying, speed: playback.speed,
+            duration: playback.duration, jumps: playback.jumps)
+    }
+
     /// Runs however the space ends, including when the viewer presses the Digital Crown.
     private func closed() {
+        headphones.turnOff()
         model.space = .closed
         if !model.isMainWindowOpen { openWindow(id: SceneID.main) }
         if model.isRemoteOpen { dismissWindow(id: SceneID.remote) }

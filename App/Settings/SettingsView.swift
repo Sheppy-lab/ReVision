@@ -80,7 +80,9 @@ private struct PairingForm: View {
     var body: some View {
         let nearby = model.mac.nearby
         Section {
-            if nearby.isEmpty {
+            if model.mac.isLookingForbidden {
+                Label("ReVision can't use your network. Turn it on in Settings › Privacy & Security › Local Network.", systemImage: "wifi.exclamationmark")
+            } else if nearby.isEmpty {
                 LabeledContent("Looking for your Mac") { ProgressView() }
             } else {
                 Picker("Mac", selection: $chosen) {

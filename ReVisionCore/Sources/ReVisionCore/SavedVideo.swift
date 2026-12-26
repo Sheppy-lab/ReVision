@@ -50,6 +50,12 @@ public struct SavedVideo: Codable, Identifiable, Hashable, Sendable {
         return min(resumeTime / duration, 1)
     }
 
+    /// Whether every word of a search appears in the title or the channel, whatever the case or accents.
+    public func matches(_ search: String) -> Bool {
+        let text = title + " " + (channel ?? "")
+        return search.split(separator: " ").allSatisfy { text.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
+    }
+
     /// Remembers where playback stopped. The first few seconds and the credits count as "start over".
     public mutating func recordPlayback(at time: Double, on date: Date = .now) {
         lastPlayedAt = date

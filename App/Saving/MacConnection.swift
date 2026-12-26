@@ -2,6 +2,7 @@ import Foundation
 import Network
 import ReVisionCore
 import UIKit
+import dnssd
 
 /// Finds the companion on the local network and remembers the Mac this headset is paired with.
 @Observable
@@ -15,6 +16,8 @@ final class MacConnection {
     private(set) var paired: Mac?
     /// Macs running the companion right now.
     private(set) var nearby: [Mac] = []
+    /// Whether Local Network access is turned off for ReVision, which keeps it from reaching any Mac.
+    private(set) var isLookingForbidden = false
     /// Whether the paired Mac answered the last time anyone asked.
     var isReachable = false
 
@@ -65,6 +68,10 @@ final class MacConnection {
             let macs = results.compactMap(Mac.init(result:)).sorted { $0.name < $1.name }
             MainActor.assumeIsolated { self?.nearby = macs }
         }
+        browser.stateUpdateHandler = { [weak self] state in
+            let isForbidden = if case .waiting(.dns(DNSServiceErrorType(kDNSServiceErr_PolicyDenied))) = state { true } else { false }
+            MainActor.assumeIsolated { self?.isLookingForbidden = isForbidden }
+        }
         browser.start(queue: .main)
         self.browser = browser
     }
@@ -73,6 +80,7 @@ final class MacConnection {
         browser?.cancel()
         browser = nil
         nearby = []
+        isLookingForbidden = false
     }
 
     /// Reads an address someone typed, such as "my-mac.local" or "192.168.1.20:8733".

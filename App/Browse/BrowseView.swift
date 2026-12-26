@@ -8,6 +8,18 @@ struct BrowseView: View {
     var body: some View {
         let browser = model.browser
         WebPageView(webView: browser.webView)
+            .opacity(browser.problem == nil ? 1 : 0)
+            .overlay {
+                if let problem = browser.problem {
+                    ContentUnavailableView {
+                        Label("YouTube didn't load", systemImage: "wifi.slash")
+                    } description: {
+                        Text("\(problem) The videos in your library play without a connection.")
+                    } actions: {
+                        Button("Try again") { browser.reload() }
+                    }
+                }
+            }
             .toolbar {
                 ToolbarItemGroup(placement: .bottomOrnament) {
                     Button("Back", systemImage: "chevron.backward") { browser.goBack() }

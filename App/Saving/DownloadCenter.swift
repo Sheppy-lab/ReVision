@@ -32,6 +32,7 @@ final class DownloadCenter {
     /// Queues a video. If the Mac can't be reached yet, it starts once it can.
     func save(_ link: YouTubeLink, quality: VideoQuality? = nil) {
         guard !isSaving(link) else { return }
+        downloads.filter { $0.link.videoID == link.videoID }.forEach(finish)  // asking again replaces a failed try
         let download = PendingDownload(link: link, quality: quality ?? preferences.quality)
         downloads.insert(download, at: 0)
         writeToDisk()
@@ -170,6 +171,10 @@ final class DownloadCenter {
     }
 
     private func writeToDisk() {
-        try? JSONEncoder().encode(downloads).write(to: file, options: .atomic)
+        do {
+            try JSONEncoder().encode(downloads).write(to: file, options: .atomic)
+        } catch {
+            logger.error("Couldn't write down what's being saved: \(error)")
+        }
     }
 }

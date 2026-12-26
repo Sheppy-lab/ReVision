@@ -3,9 +3,11 @@
 
     python3 serve_for_tests.py [port]
 
-The pairing code is always 123456. Prints "listening on <port>" once it's ready.
+The pairing code is always 123456. Prints "listening on <port>" once it's ready. On a Mac it announces
+itself as "Test Mac", the way the real one does.
 """
 
+import signal
 import sys
 import tempfile
 from pathlib import Path
@@ -24,5 +26,12 @@ jobs = companion.JobQueue(folder / "jobs", downloader)
 pairing = companion.Pairing(folder / "devices.json", code="123456", delay=0)
 port = int(sys.argv[1]) if len(sys.argv) > 1 else 0
 server = companion.CompanionServer(("127.0.0.1", port), "Test Mac", jobs, pairing)
-print(f"listening on {server.server_address[1]}", flush=True)
-server.serve_forever()
+port = server.server_address[1]
+announcement = companion.advertise("Test Mac", "127.0.0.1", port)
+print(f"listening on {port}", flush=True)
+signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+try:
+    server.serve_forever()
+finally:
+    if announcement:
+        announcement.terminate()

@@ -13,6 +13,13 @@ final class AppModel {
         case theater
     }
 
+    /// Someone asked for the big screen. The main window sees to it, because only views can open spaces.
+    struct TheaterRequest: Equatable {
+        let id = UUID()
+        var needsSpace: Bool
+        var wasPlaying: Bool
+    }
+
     let preferences: Preferences
     let library: Library
     let mac: MacConnection
@@ -21,6 +28,7 @@ final class AppModel {
     let browser = Browser()
 
     var space = Space.closed
+    private(set) var theaterRequest: TheaterRequest?
     /// Goes up each time the viewer asks for the screen to come to them.
     var recentering = 0
     var isMainWindowOpen = false
@@ -46,8 +54,15 @@ final class AppModel {
         return preferences.viewing.surroundings == .room && !isImmersiveVideo ? .mixed : .full
     }
 
-    func play(_ item: SavedVideo, fromStart: Bool = false) {
+    func play(_ item: SavedVideo, fromStart: Bool = false, inTheater: Bool = false) {
         browser.pause()
         playback.open(item, at: fromStart ? 0 : item.resumeTime)
+        if inTheater { enterTheater() }
+    }
+
+    func enterTheater() {
+        guard space != .theater else { return }
+        theaterRequest = TheaterRequest(needsSpace: space == .closed, wasPlaying: playback.isPlaying)
+        space = .theater  // takes the picture out of the window
     }
 }

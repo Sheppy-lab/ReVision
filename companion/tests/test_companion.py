@@ -3,7 +3,12 @@
 import hashlib
 import http.client
 import json
+import os
+import re
+import secrets
 import shutil
+import socket
+import subprocess
 import sys
 import tempfile
 import threading
@@ -90,7 +95,9 @@ class PairingTests(CompanionTestCase):
         self.pair()
         self.start()
         self.assertEqual(self.json("GET", "/v1/jobs/abc")[0], 404)
-        self.assertNotIn(self.token, (self.folder / "devices.json").read_text())
+        devices = self.folder / "devices.json"
+        self.assertNotIn(self.token, devices.read_text())
+        self.assertEqual(devices.stat().st_mode & 0o777, 0o600)
 
     def test_guessing_gets_a_new_code(self):
         for _ in range(5):
@@ -101,6 +108,62 @@ class PairingTests(CompanionTestCase):
     def test_web_pages_cannot_post(self):
         headers = {"Content-Type": "text/plain"}
         self.assertEqual(self.json("POST", "/v1/pair", {"code": "123456"}, headers)[0], 400)
+
+    def test_web_pages_cannot_pose_as_this_mac(self):
+        for host in ("my-mac.local:8733", "My-Mac.local.", "my-mac", "192.168.1.20:8733", "[fe80::1]:8733", "localhost:8733"):
+            with self.subTest(host):
+                self.assertEqual(self.json("GET", "/v1/hello", headers={"Host": host})[0], 200)
+        for host in ("example.com", "my-mac.local.example.com:8733", "", "[", "192.168.1.20.example.com"):
+            with self.subTest(host):
+                self.assertEqual(self.json("GET", "/v1/hello", headers={"Host": host})[0], 403)
+
+
+class StartingTests(unittest.TestCase):
+    """The program as a whole, started the way people start it."""
+
+    def test_it_starts_pairs_and_stops(self):
+        folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        for tool in companion.TOOLS:
+            (folder / tool).symlink_to(HERE / "fake_ytdlp.py")  # nothing here asks for more than a version
+        places = {"HOME": str(folder), "XDG_DATA_HOME": str(folder), "PATH": f"{folder}{os.pathsep}{os.environ['PATH']}"}
+        with socket.create_server(("127.0.0.1", 0)) as probe:
+            port = probe.getsockname()[1]
+
+        command = [sys.executable, companion.__file__, "--port", str(port)]
+        with subprocess.Popen(command, stdout=subprocess.PIPE, text=True, env={**os.environ, **places}) as process:
+            limit = threading.Timer(30, process.kill)
+            limit.start()
+            self.addCleanup(limit.cancel)
+            welcome = ""
+            while "Press Control-C" not in welcome:
+                line = process.stdout.readline()
+                self.assertTrue(line, f"it stopped early: {welcome}")
+                welcome += line
+            code = re.search(r"Pairing code +(\d{3} \d{3})", welcome).group(1)
+            connection = http.client.HTTPConnection("127.0.0.1", port, timeout=20)
+            connection.request("POST", "/v1/pair", json.dumps({"code": code}), {"Content-Type": "application/json"})
+            self.assertIn("token", json.loads(connection.getresponse().read()))
+            connection.close()
+            process.terminate()
+            self.assertEqual(process.wait(20), 0)
+
+    @unittest.skipUnless(companion.ON_MAC, "only Macs come with Bonjour's dns-sd")
+    def test_the_headset_can_find_it(self):
+        name = f"ReVision test {secrets.token_hex(3)}"
+        announcement = companion.advertise(name, "my-mac.local", 8733)
+        self.addCleanup(announcement.terminate)
+        with subprocess.Popen(["dns-sd", "-L", name, companion.SERVICE_TYPE, "local"], stdout=subprocess.PIPE, text=True) as lookup:
+            limit = threading.Timer(20, lookup.terminate)
+            limit.start()
+            self.addCleanup(limit.cancel)
+            heard = ""
+            while "port=8733" not in heard:
+                line = lookup.stdout.readline()
+                self.assertTrue(line, f"nothing answered: {heard}")
+                heard += line
+            lookup.terminate()
+        self.assertIn("host=my-mac.local", heard)
 
 
 class DownloadTests(CompanionTestCase):
@@ -155,7 +218,8 @@ class DownloadTests(CompanionTestCase):
         self.assertEqual(job["error"], "Video unavailable. This video is private")
         job = self.finish(self.create("livestream_")["id"], "failed")
         self.assertIn("Live streams", job["error"])
-        # A failed job doesn't block trying again.
+        # A failed job leaves nothing on the Mac, and doesn't block trying again.
+        self.assertFalse(self.jobs.get(job["id"]).folder.exists())
         self.assertNotEqual(self.create("livestream_")["id"], job["id"])
 
     def test_cancelling_stops_the_download(self):
@@ -168,6 +232,19 @@ class DownloadTests(CompanionTestCase):
         process.wait(timeout=5)
         self.assertFalse(job.folder.exists())
         self.finish(self.create()["id"])  # and the queue moves on
+
+    def test_uncollected_videos_are_deleted_even_if_nothing_else_happens(self):
+        for name, value in (("TIDY_EVERY", 0.05), ("_restore", lambda queue: None)):
+            self.addCleanup(setattr, companion.JobQueue, name, getattr(companion.JobQueue, name))
+            setattr(companion.JobQueue, name, value)
+        self.start()
+        old, new = (self.jobs.get(self.finish(self.create(max_height=height)["id"])["id"]) for height in (720, 1080))
+        old.changed -= companion.KEEP_READY_SECONDS + 1
+        deadline = time.time() + 5
+        while old.folder.exists() and time.time() < deadline:
+            time.sleep(0.02)
+        self.assertFalse(old.folder.exists())
+        self.assertTrue(new.media_path.exists())
 
     def test_only_finished_videos_survive_a_restart(self):
         ready = self.finish(self.create()["id"])

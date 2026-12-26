@@ -18,7 +18,9 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
-      - run: brew install ffmpeg
+      # What the README has people install. Without a JavaScript runtime, yt-dlp can't read YouTube.
+      - run: brew install yt-dlp deno ffmpeg
+      - run: yt-dlp --verbose 2>&1 | tee yt-dlp.log | grep "JS runtimes:.*deno" || { cat yt-dlp.log; exit 1; }
       # The python3 that comes with Xcode, which is what most Macs have.
       - run: /usr/bin/python3 -m unittest discover companion/tests
       - run: swift test --package-path ReVisionCore
@@ -47,6 +49,17 @@ jobs:
           -destination 'platform=visionOS Simulator,name=Apple Vision Pro'
           -derivedDataPath build
           | tee build.log
+      - name: Print small copies of the screenshots
+        if: always()
+        run: |
+          cat companion.log
+          tail -n +1 screenshots/*.txt || true
+          for picture in screenshots/*.png; do
+            sips --resampleHeightWidthMax 900 -s format jpeg -s formatOptions 45 "$picture" --out small.jpg > /dev/null
+            echo "PICTURE $(basename "$picture" .png)"
+            base64 -b 4000 -i small.jpg
+            echo "END PICTURE"
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:

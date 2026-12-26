@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """ReVision Companion: downloads videos on your Mac and hands them to ReVision on Apple Vision Pro.
 
-    brew install yt-dlp ffmpeg
+    brew install yt-dlp deno ffmpeg
     python3 revision_companion.py
 
-yt-dlp does the downloading and ffmpeg converts anything the headset can't play. Everything else is
-the Python standard library, so the python3 that comes with Xcode (3.9) is enough.
+yt-dlp does the downloading, with deno to run YouTube's own scripts, and ffmpeg converts anything the
+headset can't play. Everything else is the Python standard library, so the python3 that comes with
+Xcode (3.9) is enough.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ import argparse
 import dataclasses
 import hashlib
 import hmac
+import ipaddress
 import json
 import os
 import queue
@@ -39,6 +41,9 @@ API_VERSION = 1
 DEFAULT_PORT = 8733
 SERVICE_TYPE = "_revision._tcp"
 TOKEN_HEADER = "X-ReVision-Token"
+
+# Each program the companion runs, and the Homebrew package it comes in.
+TOOLS = {"yt-dlp": "yt-dlp", "deno": "deno", "ffmpeg": "ffmpeg", "ffprobe": "ffmpeg"}
 
 VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
 LANGUAGE = re.compile(r"[a-z]{2,3}")
@@ -143,6 +148,8 @@ class Job:
 class JobQueue:
     """Works through downloads one at a time, which keeps us polite to YouTube and the Mac usable."""
 
+    TIDY_EVERY = 60 * 60
+
     def __init__(self, folder: Path, downloader: "Downloader"):
         self.folder = folder
         self.downloader = downloader
@@ -210,7 +217,11 @@ class JobQueue:
 
     def _work(self) -> None:
         while True:
-            job = self.waiting.get()
+            try:
+                job = self.waiting.get(timeout=self.TIDY_EVERY)
+            except queue.Empty:
+                self.remove_expired()
+                continue
             if job.cancelled.is_set():
                 continue
             with awake():
@@ -227,11 +238,17 @@ class JobQueue:
             shutil.rmtree(job.folder, ignore_errors=True)
             log(f"Cancelled  {job.video_id}")
         except DownloadFailed as failure:
-            job.move_to("failed", str(failure))
+            self._give_up(job, str(failure))
             log(f"Failed     {job.video_id}: {failure}")
         except Exception as error:  # keep the queue alive whatever one video does
-            job.move_to("failed", f"The companion hit a problem: {error}")
+            self._give_up(job, f"The companion hit a problem: {error}")
             log(f"Failed     {job.video_id}: {error!r}")
+
+    @staticmethod
+    def _give_up(job: Job, reason: str) -> None:
+        """Keeps the reason for the headset to show, but not gigabytes of half a video."""
+        shutil.rmtree(job.folder, ignore_errors=True)
+        job.move_to("failed", reason)
 
 
 def stop(process: Optional[subprocess.Popen]) -> None:
@@ -244,7 +261,7 @@ def stop(process: Optional[subprocess.Popen]) -> None:
 
 
 class awake:
-    """Keeps the Mac from idling to sleep while a video is being prepared."""
+    """Keeps the Mac from idling to sleep while a video is being prepared or sent."""
 
     def __enter__(self) -> None:
         self.process = subprocess.Popen(["caffeinate", "-i", "-w", str(os.getpid())]) if ON_MAC else None
@@ -505,7 +522,7 @@ class Downloader:
     def _watch(job: Job, command: list, read: Callable[[str], None]) -> int:
         """Runs a tool, passing each line it prints to `read`, until it finishes or the job is cancelled."""
         with subprocess.Popen(
-            command,
+            ["nice", "-n", "10", *command],  # a long conversion shouldn't slow down whoever's using the Mac
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -681,9 +698,7 @@ class Pairing:
             token = secrets.token_urlsafe(32)
             self.failures = 0
             self.devices[self._hash(token)] = {"name": device[:80], "paired": date.today().isoformat()}
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            self.path.write_text(json.dumps(self.devices, indent=2))
-            self.path.chmod(0o600)
+            write_privately(self.path, json.dumps(self.devices, indent=2))
             return token
 
     def accepts(self, token: Optional[str]) -> bool:
@@ -692,6 +707,15 @@ class Pairing:
     @staticmethod
     def _hash(token: str) -> str:
         return hashlib.sha256(token.encode()).hexdigest()
+
+
+def write_privately(path: Path, text: str) -> None:
+    """Writes a file only this user can read, all at once, so a crash can't leave half of it."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    draft = path.with_name(path.name + ".new")
+    with open(os.open(draft, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as file:
+        file.write(text)
+    draft.replace(path)
 
 
 def pretty(code: str) -> str:
@@ -724,6 +748,8 @@ class Handler(BaseHTTPRequestHandler):
         body = self._read_body()
         if body is None:
             return
+        if not is_local_address(self.headers.get("Host", "")):
+            return self._fail(HTTPStatus.FORBIDDEN, "bad_request", "Use this Mac's own name or IP address.")
         parts = [part for part in urllib.parse.urlsplit(self.path).path.split("/") if part]
         if (method, parts) == ("GET", ["v1", "hello"]):
             return self._send_json({"version": API_VERSION, "name": self.server.name})
@@ -744,7 +770,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.server.jobs.remove(job.id)
                 return self._send_json({})
             if action == ("GET", "media") and job.state == "ready":
-                return self._send_file(job.media_path, "video/mp4")
+                with awake():
+                    return self._send_file(job.media_path, "video/mp4")
             if action == ("GET", "thumbnail") and job.thumbnail_path.exists():
                 return self._send_file(job.thumbnail_path, "image/jpeg")
         self._fail(HTTPStatus.NOT_FOUND, "not_found", "There's nothing here.")
@@ -857,6 +884,23 @@ class Handler(BaseHTTPRequestHandler):
             pass  # the headset came off, or walked out of range
 
 
+def is_local_address(host: str) -> bool:
+    """Whether a Host header names this Mac the way a headset does: "my-mac.local", "my-mac" or an IP address.
+
+    A web page can point a domain of its own at this Mac to get around the browser's rules, but its
+    requests still carry that domain's name.
+    """
+    try:
+        name = (urllib.parse.urlsplit(f"//{host}").hostname or "").rstrip(".")
+    except ValueError:
+        return False
+    try:
+        ipaddress.ip_address(name.partition("%")[0])
+    except ValueError:
+        return bool(name) and ("." not in name or name.endswith(".local"))
+    return True
+
+
 def byte_range(header: Optional[str], size: int) -> Optional[tuple]:
     """Resolves a Range header to (start, end). None means it can't be satisfied."""
     match = re.fullmatch(r"bytes=(\d*)-(\d*)", header or "")
@@ -917,9 +961,10 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Downloads videos for ReVision on Apple Vision Pro.")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help=f"port to listen on (default {DEFAULT_PORT})")
     options = parser.parse_args()
+    sys.stdout.reconfigure(line_buffering=True)  # so a log file keeps up when there's no Terminal window
 
-    tools = {name: find_tool(name) for name in ("yt-dlp", "ffmpeg", "ffprobe")}
-    missing = sorted({"ffmpeg" if name == "ffprobe" else name for name, path in tools.items() if path is None})
+    tools = {name: find_tool(name) for name in TOOLS}
+    missing = sorted({TOOLS[name] for name, path in tools.items() if path is None})
     if missing:
         print(f"ReVision Companion needs {' and '.join(missing)}. Install with:\n\n    brew install {' '.join(missing)}\n")
         return 1

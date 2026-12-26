@@ -54,6 +54,17 @@ struct SavingTests {
         #expect(await eventually { downloads.downloads.first?.isFailed == true })
         #expect(downloads.downloads.first?.stage == .failed("Video unavailable. This video is private"))
         #expect(library.items.isEmpty)
+
+        downloads.save(try #require(YouTubeLink(videoID: "unavailable")))
+        #expect(downloads.downloads.count == 1 && downloads.downloads.first?.isFailed == false, "asking again replaces the failed try")
+    }
+
+    @Test func theMacTurnsUpByItself() async {
+        mac.startLooking()
+        #expect(await eventually { mac.nearby.contains { $0.name == "Test Mac" && $0.address == TestCompanion.address } }, "\(mac.nearby)")
+        #expect(!mac.isLookingForbidden)
+        mac.stopLooking()
+        #expect(mac.nearby.isEmpty)
     }
 
     @Test func pairingOutlastsTheApp() async throws {

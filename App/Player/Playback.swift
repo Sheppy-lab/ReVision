@@ -18,6 +18,9 @@ final class Playback {
     /// The caption on screen, for the curved theater screen, which can't draw its own.
     private(set) var caption: String?
 
+    /// Counts how often playback has moved to another place, for whoever keeps their own clock.
+    private(set) var jumps = 0
+
     var speed: Float = 1 {
         didSet {
             player.defaultRate = speed
@@ -32,7 +35,10 @@ final class Playback {
     @ObservationIgnored private let preferences: Preferences
     @ObservationIgnored private var plan = SkipPlan()
     @ObservationIgnored private var lastSaved = 0.0
+    /// Jumps the player hasn't finished making. Until it has, it still reports the time it's leaving.
+    @ObservationIgnored private var pendingSeeks = 0
     @ObservationIgnored private var observation: NSKeyValueObservation?
+    @ObservationIgnored private var itemObservation: NSKeyValueObservation?
     @ObservationIgnored private var hideSkipNotice: Task<Void, Never>?
     @ObservationIgnored private let captionReader = CaptionReader()
 
@@ -84,13 +90,23 @@ final class Playback {
     }
 
     func togglePlaying() {
-        isPlaying ? player.pause() : player.play()
+        if isPlaying { return player.pause() }
+        if duration > 0, time > duration - 0.5 { seek(to: 0) }  // it's over, so this means "again"
+        player.play()
     }
 
     func seek(to time: Double) {
         let target = max(0, min(time, max(duration - 0.1, 0)))
         self.time = target
-        player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        pendingSeeks += 1
+        player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+            Task { @MainActor in self?.arrived() }
+        }
+    }
+
+    private func arrived() {
+        pendingSeeks -= 1
+        jumps += 1
     }
 
     func skip(by seconds: Double) {
@@ -137,18 +153,26 @@ final class Playback {
             let playerItem = AVPlayerItem(asset: asset)
             playerItem.externalMetadata = metadata(for: item)
             playerItem.add(captionReader.output)
+            problem = nil
+            itemObservation = playerItem.observe(\.status) { [weak self] _, _ in
+                Task { @MainActor in self?.statusChanged() }
+            }
             player.replaceCurrentItem(with: playerItem)
             await player.seek(to: CMTime(seconds: time, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
             await selectCaptions()
             player.play()
-            problem = nil
         } catch {
-            problem = "This video can't be played. \(error.localizedDescription)"
+            problem = error.localizedDescription
         }
     }
 
+    private func statusChanged() {
+        guard let current = player.currentItem, current.status == .failed else { return }
+        problem = current.error?.localizedDescription ?? "The file may be damaged."
+    }
+
     private func tick(_ time: Double) {
-        guard item != nil, time.isFinite else { return }
+        guard item != nil, pendingSeeks == 0, time.isFinite else { return }
         self.time = time
         if isPlaying, let segment = plan.segment(at: time) {
             seek(to: segment.end)

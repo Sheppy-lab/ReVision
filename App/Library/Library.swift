@@ -39,11 +39,19 @@ final class Library {
     func update(_ id: SavedVideo.ID, _ change: (inout SavedVideo) -> Void) {
         guard let index = items.firstIndex(where: { $0.id == id }) else { return }
         change(&items[index])
-        try? store.save(items[index])
+        do {
+            try store.save(items[index])
+        } catch {
+            logger.error("Couldn't save a video's details: \(error)")
+        }
     }
 
     func delete(_ item: SavedVideo) {
-        try? store.delete(item.id)
+        do {
+            try store.delete(item.id)
+        } catch {
+            logger.error("Couldn't delete a video: \(error)")  // it'll be back at the next launch
+        }
         items.removeAll { $0.id == item.id }
     }
 

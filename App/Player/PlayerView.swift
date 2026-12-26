@@ -2,110 +2,112 @@ import AVKit
 import ReVisionCore
 import SwiftUI
 
-/// A saved video in the app's window, with visionOS's own controls.
+/// A saved video in the app's window, in visionOS's own player.
+///
+/// That player fills the window and hides everything else the app draws there, so ReVision's own choices
+/// live inside it: the theater is among its environments, and the format has a tab under the controls.
 struct PlayerView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
         let playback = model.playback
-        Group {
-            if let problem = playback.problem {
-                ContentUnavailableView("Can't play this video", systemImage: "exclamationmark.triangle", description: Text(problem))
-            } else if model.space == .theater {
-                Color.clear  // the picture is on the big screen
-            } else {
-                SystemPlayer(player: playback.player, skipped: playback.skipped, onWatchSkipped: playback.watchSkipped)
-                    .ignoresSafeArea()
+        if let problem = playback.problem {
+            ContentUnavailableView {
+                Label("Can't play this video", systemImage: "exclamationmark.triangle")
+            } description: {
+                Text(problem)
+            } actions: {
+                Button("Back to the library") { playback.close() }
             }
-        }
-        .ornament(attachmentAnchor: .scene(.top), contentAlignment: .bottom) {
-            HStack(spacing: 12) {
-                Button("Library", systemImage: "chevron.backward") { playback.close() }
-                    .labelStyle(.titleAndIcon)
-                LayoutMenu()
-                SurroundingsMenu()
-                TheaterButton()
-            }
-            .buttonStyle(.borderless)
-            .padding(12)
-            .glassBackgroundEffect()
-            .padding(.bottom, 12)
+        } else if model.space == .theater {
+            Color.clear  // the picture is on the big screen
+        } else {
+            SystemPlayer(model: model, skipped: playback.skipped)
+                .ignoresSafeArea()
+                .immersiveEnvironmentPicker {
+                    Button("ReVision Theater", systemImage: "theatermasks.fill") { model.enterTheater() }
+                }
         }
     }
 }
 
-/// Swaps the window for the big screen and its remote.
-private struct TheaterButton: View {
-    @Environment(AppModel.self) private var model
-    @Environment(\.openImmersiveSpace) private var openImmersiveSpace
-    @Environment(\.openWindow) private var openWindow
-    @Environment(\.dismissWindow) private var dismissWindow
+/// How the picture is unpacked, for when ReVision got it wrong.
+struct FormatPickers: View {
+    let playback: Playback
 
     var body: some View {
-        Button("Theater", systemImage: "theatermasks.fill") {
-            Task { await enter() }
+        Picker("Depth", selection: Binding { playback.layout.eyes } set: { playback.setLayout(VideoLayout(eyes: $0, shape: playback.layout.shape)) }) {
+            Text("2D").tag(VideoLayout.Eyes.mono)
+            Text("3D, side by side").tag(VideoLayout.Eyes.sideBySide)
+            Text("3D, top and bottom").tag(VideoLayout.Eyes.topBottom)
         }
-        .labelStyle(.titleAndIcon)
-        .disabled(model.playback.problem != nil)
-    }
-
-    private func enter() async {
-        let wasPlaying = model.playback.isPlaying
-        if model.space == .closed {
-            guard await openImmersiveSpace(id: SceneID.theater) == .opened else { return }
-        }
-        model.space = .theater
-        openWindow(id: SceneID.remote)
-        dismissWindow(id: SceneID.main)
-        // Closing a window that's showing a video pauses it.
-        if wasPlaying {
-            try? await Task.sleep(for: .milliseconds(300))
-            model.playback.player.play()
+        Picker("Shape", selection: Binding { playback.layout.shape } set: { playback.setLayout(VideoLayout(eyes: playback.layout.eyes, shape: $0)) }) {
+            Text("Screen").tag(VideoLayout.Shape.screen)
+            Text("180°").tag(VideoLayout.Shape.dome180)
+            Text("360°").tag(VideoLayout.Shape.sphere360)
         }
     }
 }
 
-/// How the picture is unpacked, for when the guess from the title was wrong.
-struct LayoutMenu: View {
-    @Environment(AppModel.self) private var model
+/// ReVision's tab under the system player's controls.
+private struct ViewingTab: View {
+    let model: AppModel
 
     var body: some View {
-        let playback = model.playback
-        Menu("Format", systemImage: "view.3d") {
-            Picker("Depth", selection: Binding { playback.layout.eyes } set: { playback.setLayout(VideoLayout(eyes: $0, shape: playback.layout.shape)) }) {
-                Text("2D").tag(VideoLayout.Eyes.mono)
-                Text("3D, side by side").tag(VideoLayout.Eyes.sideBySide)
-                Text("3D, top and bottom").tag(VideoLayout.Eyes.topBottom)
-            }
-            Picker("Shape", selection: Binding { playback.layout.shape } set: { playback.setLayout(VideoLayout(eyes: playback.layout.eyes, shape: $0)) }) {
-                Text("Screen").tag(VideoLayout.Shape.screen)
-                Text("180°").tag(VideoLayout.Shape.dome180)
-                Text("360°").tag(VideoLayout.Shape.sphere360)
-            }
+        HStack(spacing: 24) {
+            Button("Watch in the theater", systemImage: "theatermasks.fill") { model.enterTheater() }
+            Spacer()
+            FormatPickers(playback: model.playback)
+                .pickerStyle(.menu)
+                .fixedSize()
         }
-        .pickerStyle(.inline)
+        .padding(.horizontal, 24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
 private struct SystemPlayer: UIViewControllerRepresentable {
-    let player: AVPlayer
+    let model: AppModel
     let skipped: SkipSegment?
-    let onWatchSkipped: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(model: model) }
 
     func makeUIViewController(context: Context) -> AVPlayerViewController {
         let controller = AVPlayerViewController()
-        controller.player = player
+        controller.player = model.playback.player
+        controller.delegate = context.coordinator
+        let tab = UIHostingController(rootView: ViewingTab(model: model))
+        tab.title = "Viewing"
+        tab.preferredContentSize = CGSize(width: 860, height: 100)
+        controller.customInfoViewControllers = [tab]
         return controller
     }
 
     func updateUIViewController(_ controller: AVPlayerViewController, context: Context) {
         controller.contextualActions = skipped.map { segment in
-            [UIAction(title: "Skipped \(segment.category.name) · Go back") { _ in onWatchSkipped() }]
+            [UIAction(title: "Skipped \(segment.category.name) · Go back") { [playback = model.playback] _ in playback.watchSkipped() }]
         } ?? []
     }
 
-    static func dismantleUIViewController(_ controller: AVPlayerViewController, coordinator: ()) {
+    static func dismantleUIViewController(_ controller: AVPlayerViewController, coordinator: Coordinator) {
+        controller.delegate = nil  // leaving for the theater isn't going back
         controller.player = nil
+    }
+
+    final class Coordinator: NSObject, AVPlayerViewControllerDelegate {
+        private let model: AppModel
+
+        init(model: AppModel) {
+            self.model = model
+        }
+
+        /// The player's own Back button.
+        func playerViewController(
+            _ playerViewController: AVPlayerViewController,
+            willEndFullScreenPresentationWithAnimationCoordinator coordinator: any UIViewControllerTransitionCoordinator
+        ) {
+            Task { if model.space != .theater { model.playback.close() } }
+        }
     }
 }
 

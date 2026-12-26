@@ -20,7 +20,11 @@ struct RemoteWindow: View {
                     .lineLimit(1)
             }
 
-            Scrubber(playback: playback)
+            if let problem = playback.problem {
+                Label("Can't play this video. \(problem)", systemImage: "exclamationmark.triangle")
+            } else {
+                Scrubber(playback: playback)
+            }
 
             HStack(spacing: 16) {
                 SpeedMenu(playback: playback)
@@ -45,7 +49,7 @@ struct RemoteWindow: View {
             HStack {
                 Toggle("Viewing options", systemImage: "slider.horizontal.3", isOn: $isAdjusting.animation())
                     .toggleStyle(.button)
-                LayoutMenu()
+                Menu("Format", systemImage: "view.3d") { FormatPickers(playback: playback).pickerStyle(.inline) }
                 Spacer()
                 Button("Leave theater", systemImage: "arrow.down.right.and.arrow.up.left") {
                     Task { await dismissImmersiveSpace() }

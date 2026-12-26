@@ -6,6 +6,8 @@ import SwiftUI
 struct LibraryView: View {
     @Environment(AppModel.self) private var model
     @State private var isImporting = false
+    @State private var isAdding = false
+    @State private var search = ""
     @State private var problem: Problem?
 
     private struct Problem {
@@ -15,6 +17,7 @@ struct LibraryView: View {
 
     var body: some View {
         let (library, downloads) = (model.library, model.downloads.downloads)
+        let found = library.items.filter { $0.matches(search) }
         NavigationStack {
             Group {
                 if library.items.isEmpty && downloads.isEmpty {
@@ -22,15 +25,17 @@ struct LibraryView: View {
                 } else {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 32) {
-                            if !downloads.isEmpty {
+                            if !downloads.isEmpty, search.isEmpty {
                                 VStack(spacing: 12) {
                                     ForEach(downloads) { DownloadRow(download: $0) }
                                 }
                             }
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: 280), spacing: 28)], alignment: .leading, spacing: 32) {
-                                ForEach(library.items) { VideoCard(item: $0) }
+                                ForEach(found) { VideoCard(item: $0) }
                             }
-                            if !library.items.isEmpty {
+                            if found.isEmpty, !search.isEmpty {
+                                ContentUnavailableView.search(text: search)
+                            } else if !library.items.isEmpty, search.isEmpty {
                                 Text("^[\(library.items.count) video](inflect: true) · \(library.byteCount.formatted(.byteCount(style: .file)))")
                                     .font(.footnote)
                                     .foregroundStyle(.secondary)
@@ -42,10 +47,15 @@ struct LibraryView: View {
                 }
             }
             .navigationTitle("Library")
+            .searchable(text: $search, prompt: "Titles and channels")
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     PasteButton(payloadType: SharedLink.self) { links in save(links) }
-                    Button("Add from Files", systemImage: "folder") { isImporting = true }
+                    if isAdding {
+                        ProgressView().accessibilityLabel("Adding from Files")
+                    } else {
+                        Button("Add from Files", systemImage: "folder") { isImporting = true }
+                    }
                     SurroundingsMenu()
                 }
             }
@@ -61,15 +71,20 @@ struct LibraryView: View {
     @discardableResult
     private func save(_ shared: [SharedLink]) -> Bool {
         let links = shared.compactMap { YouTubeLink(text: $0.text) }
-        for link in links { model.downloads.save(link) }
+        let new = links.filter { !model.downloads.isSaved($0) }
+        for link in new { model.downloads.save(link) }
         if links.isEmpty {
             problem = Problem(title: "No YouTube video there", message: "Copy a video's link first. In the YouTube app, that's Share, then Copy link.")
+        } else if new.isEmpty {
+            problem = Problem(title: "Already in your library", message: "To get it in another quality, delete the one you have first.")
         }
-        return !links.isEmpty
+        return !new.isEmpty
     }
 
     private func importVideos(_ result: Result<[URL], any Error>) {
         Task {
+            isAdding = true
+            defer { isAdding = false }
             do {
                 for file in try result.get() { try await model.library.importVideo(from: file) }
             } catch {
@@ -155,6 +170,7 @@ private struct DownloadRow: View {
 
 private struct VideoCard: View {
     @Environment(AppModel.self) private var model
+    @State private var isDeleting = false
     let item: SavedVideo
 
     var body: some View {
@@ -180,8 +196,14 @@ private struct VideoCard: View {
         }
         .buttonStyle(.plain)
         .contextMenu {
+            Button("Watch in the theater", systemImage: "theatermasks") { model.play(item, inTheater: true) }
             Button("Play from the start", systemImage: "arrow.counterclockwise") { model.play(item, fromStart: true) }
-            Button("Delete", systemImage: "trash", role: .destructive) { model.library.delete(item) }
+            Button("Delete…", systemImage: "trash", role: .destructive) { isDeleting = true }
+        }
+        .confirmationDialog("Delete “\(item.title)”?", isPresented: $isDeleting, titleVisibility: .visible) {
+            Button("Delete", role: .destructive) { model.library.delete(item) }
+        } message: {
+            Text("This frees up \(item.byteCount.formatted(.byteCount(style: .file))). You'd need your Mac to save it again.")
         }
     }
 

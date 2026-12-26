@@ -1,51 +1,68 @@
 import XCTest
 
-/// Uses the app the way its owner does, from pairing to the theater, with the stand-in companion and the
-/// videos `companion/tests/demo_videos.py` draws.
+/// Uses the app the way its owner does, with the stand-in companion and the videos that
+/// `companion/tests/demo_videos.py` draws. The tests run in order, each picking up where the last one left off.
 ///
 /// If `.github/screenshots.py` is running on the Mac, it takes a picture at each stop.
 final class TourTests: XCTestCase {
+    private static let titles = ["Sunset from the pier", "Seven hours of aurora", "Swimming through a reef", "Alone in the desert"]
+    /// Simulators on borrowed Macs can be very slow, and how fast this goes isn't what's being tested.
+    private static let patience: TimeInterval = 180
+
     @MainActor
-    func testTour() async throws {
-        continueAfterFailure = false
-        let app = XCUIApplication()
-        app.launch()
-        XCTAssert(app.staticTexts["Nothing saved yet"].waitForExistence(timeout: 60))
+    func test1PairAndSave() async throws {
+        let app = launch()
+        XCTAssert(app.staticTexts["Nothing saved yet"].waitForExistence(timeout: Self.patience))
         await picture("1-empty")
 
-        // Pair by typing the address, as someone would whose network hides the Mac.
+        // Pair. The Mac turns up by itself, and when a network hides it, its address can be typed.
         app.buttons["Settings"].firstMatch.tap()
         let forget = app.buttons["Forget this Mac"]
         if forget.waitForExistence(timeout: 5) { forget.tap() }
-        let address = app.textFields["Or type its address, such as my-mac.local"]
-        XCTAssert(address.waitForExistence(timeout: 10))
-        address.tap()
-        address.typeText("127.0.0.1")
         let code = app.textFields["Code shown on your Mac"]
+        XCTAssert(code.waitForExistence(timeout: Self.patience))
+        let address = app.textFields["Or type its address, such as my-mac.local"]
+        if !address.waitForNonExistence(withTimeout: 30) {
+            address.tap()
+            address.typeText("127.0.0.1")
+        }
         code.tap()
         code.typeText("123456")
+        await picture("2-1-pairing", describing: app)
         app.buttons["Pair"].tap()
-        XCTAssert(app.staticTexts["Test Mac"].waitForExistence(timeout: 15))
-        await picture("2-settings")
+        XCTAssert(forget.waitForExistence(timeout: Self.patience))
+        await picture("2-2-settings")
 
         // Save four videos from copied links.
         app.buttons["Library"].firstMatch.tap()
         UIPasteboard.general.strings = ["sunsetdemo1", "auroraedemo", "reefdemo180", "desertde360"].map { "Look at this! https://youtu.be/\($0)" }
         app.buttons["Paste"].firstMatch.tap()
         await picture("3-saving", after: 1)
-        let titles = ["Sunset from the pier", "Seven hours of aurora", "Swimming through a reef", "Alone in the desert"]
-        for title in titles { XCTAssert(video(title, in: app).waitForExistence(timeout: 90), title) }
-        await picture("4-library")
+        for title in Self.titles { XCTAssert(card(title, in: app).waitForExistence(timeout: Self.patience), title) }
+        await picture("4-library", describing: app)
+    }
 
-        // Watch one in the window, then in the theater.
-        video("Sunset", in: app).tap()
-        let theater = app.buttons["Theater"]
-        XCTAssert(theater.waitForExistence(timeout: 15))
-        await picture("5-player")
-        theater.tap()
-        let options = app.buttons["Viewing options"].firstMatch
-        XCTAssert(options.waitForExistence(timeout: 30))
-        await picture("6-theater")
+    @MainActor
+    func test2WatchInTheWindow() async throws {
+        let app = launch()
+        XCTAssert(card("Sunset", in: app).waitForExistence(timeout: Self.patience))
+        card("Sunset", in: app).tap()
+        XCTAssert(back(in: app).waitForExistence(timeout: Self.patience))
+        await picture("5-1-player", describing: app)
+        let viewing = app.buttons["Viewing"].firstMatch
+        if showControls(until: viewing, in: app) { viewing.tap() }
+        await picture("5-2-viewing", describing: app)
+        XCTAssert(showControls(until: back(in: app), in: app))
+        back(in: app).tap()
+        XCTAssert(card("Sunset", in: app).waitForExistence(timeout: Self.patience), "Back should lead to the library")
+        await picture("5-3-library")
+    }
+
+    @MainActor
+    func test3WatchInTheTheater() async throws {
+        let app = launch()
+        let options = enterTheater(with: "Sunset", in: app)
+        await picture("6-theater", describing: app)
         options.tap()
         for (index, seat) in ["Cinema", "Front row", "Lying down", "Plane seat"].enumerated() {
             app.buttons[seat].firstMatch.tap()
@@ -57,40 +74,77 @@ final class TourTests: XCTestCase {
             await picture("8-\(index + 1)-\(surroundings)")
         }
 
-        // Leaving brings the window back where it was.
-        leave(app)
-        XCTAssert(theater.waitForExistence(timeout: 30))
-        await picture("9-back")
+        // Leaving brings the window back, still playing the same video.
+        app.buttons["Leave theater"].firstMatch.tap()
+        XCTAssert(back(in: app).waitForExistence(timeout: Self.patience))
+        await picture("9-back", describing: app)
+    }
 
+    @MainActor
+    func test4WatchAllAround() async throws {
         for (name, title) in [("180", "Swimming"), ("360", "Alone")] {
-            app.buttons["Library"].firstMatch.tap()
-            XCTAssert(video(title, in: app).waitForExistence(timeout: 15))
-            video(title, in: app).tap()
-            XCTAssert(theater.waitForExistence(timeout: 15))
-            theater.tap()
-            XCTAssert(options.waitForExistence(timeout: 30))
-            await picture(name, after: 5)
-            leave(app)
-            XCTAssert(theater.waitForExistence(timeout: 30))
+            let app = launch()
+            _ = enterTheater(with: title, in: app)
+            await picture(name, after: 6)
         }
+    }
+
+    // MARK: Getting around
+
+    @MainActor
+    private func launch() -> XCUIApplication {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        return app
     }
 
     /// A video's card in the library.
     @MainActor
-    private func video(_ title: String, in app: XCUIApplication) -> XCUIElement {
+    private func card(_ title: String, in app: XCUIApplication) -> XCUIElement {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
     }
 
+    /// The way out of the system's player.
     @MainActor
-    private func leave(_ app: XCUIApplication) {
-        app.buttons["Leave theater"].firstMatch.tap()
+    private func back(in app: XCUIApplication) -> XCUIElement {
+        app.buttons["UIA.LinearMediaKit.PlaybackControls.close"].firstMatch
+    }
+
+    /// The player's controls fade away by themselves. Tapping the picture brings them back.
+    @MainActor
+    private func showControls(until button: XCUIElement, in app: XCUIApplication) -> Bool {
+        for _ in 0..<4 {
+            if button.waitForExistence(timeout: 5), button.isHittable { return true }
+            app.windows.firstMatch.tap()
+        }
+        return button.exists && button.isHittable
+    }
+
+    /// Goes straight to the big screen from the library, and returns the button for the remote's options.
+    @MainActor
+    private func enterTheater(with title: String, in app: XCUIApplication) -> XCUIElement {
+        XCTAssert(card(title, in: app).waitForExistence(timeout: Self.patience), title)
+        card(title, in: app).press(forDuration: 1.5)
+        let watch = app.buttons["Watch in the theater"].firstMatch
+        XCTAssert(watch.waitForExistence(timeout: 30))
+        watch.tap()
+        let options = app.buttons["Viewing options"].firstMatch
+        XCTAssert(options.waitForExistence(timeout: Self.patience))
+        return options
     }
 
     /// Gives things a moment to settle, then asks the Mac for a screenshot.
-    private func picture(_ name: String, after seconds: Double = 3) async {
+    @MainActor
+    private func picture(_ name: String, after seconds: Double = 3, describing app: XCUIApplication? = nil) async {
         try? await Task.sleep(for: .seconds(seconds))
         var request = URLRequest(url: URL(string: "http://127.0.0.1:8734/")!.appending(path: name))
         request.httpMethod = "POST"
+        request.httpBody = app.map { Data($0.debugDescription.utf8) }
         _ = try? await URLSession.shared.data(for: request)
+    }
+
+    override func tearDown() async throws {
+        if testRun?.hasSucceeded == false { await picture("failed-\(name.filter(\.isLetter))", describing: XCUIApplication()) }
     }
 }

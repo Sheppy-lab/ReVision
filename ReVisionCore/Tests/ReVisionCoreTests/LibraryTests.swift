@@ -76,6 +76,20 @@ struct LibraryTests {
     }
 }
 
+struct SearchTests {
+    let video = SavedVideo(title: "Café culture in Lisbon", channel: "Slow Travel")
+
+    @Test(arguments: ["", " ", "cafe", "LISBON", "travel cafe", "cult"])
+    func finds(search: String) {
+        #expect(video.matches(search))
+    }
+
+    @Test(arguments: ["porto", "cafe porto"])
+    func leavesOut(search: String) {
+        #expect(!video.matches(search))
+    }
+}
+
 struct VideoLayoutTests {
     @Test(arguments: [
         ("Swimming with sharks | VR180 3D 8K", VideoLayout(eyes: .sideBySide, shape: .dome180)),
