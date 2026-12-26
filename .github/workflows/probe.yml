@@ -91,7 +91,7 @@ jobs:
       fail-fast: false
       matrix:
         runner: ${{ fromJSON(inputs.runners) }}
-        commit: [HEAD, 6e68a74]
+        commit: [HEAD]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     steps:

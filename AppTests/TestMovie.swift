@@ -61,8 +61,8 @@ nonisolated enum TestMovie {
 
 /// Waits for something to become true. It only gives up after a long while, because simulators on borrowed Macs can be very
 /// slow.
-func eventually(_ condition: () -> Bool) async -> Bool {
-    let deadline = ContinuousClock.now + .seconds(150)
+func eventually(within limit: Duration = .seconds(150), _ condition: () -> Bool) async -> Bool {
+    let deadline = ContinuousClock.now + limit
     while !condition() {
         guard ContinuousClock.now < deadline else { return false }
         try? await Task.sleep(for: .milliseconds(50))

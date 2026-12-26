@@ -25,8 +25,9 @@ struct ProbeApp: App {
         }
         .defaultSize(width: 1280, height: 800)
         .defaultWindowPlacement { _, context in
-            guard Script.placesAbove, let remote = context.windows.first(where: { $0.id == SceneID.remote }) else { return WindowPlacement(nil) }
-            return WindowPlacement(.above(remote))
+            let remote = context.windows.first { $0.id == Stage.Window.remote.rawValue }
+            Script.log("placing the window: the remote is \(model.stage.hasRemote ? "there" : "gone"), \(remote == nil ? "not " : "")on the list")
+            return WindowPlacement(model.stage.hasRemote ? remote.map { .above($0) } : nil)
         }
 
         WindowGroup(id: SceneID.remote) {
@@ -57,11 +58,16 @@ final class Light {
 }
 
 /// What a view can ask of the system.
-struct Actions {
+struct Actions: StageActions {
     var openWindow: OpenWindowAction
     var dismissWindow: DismissWindowAction
     var openImmersiveSpace: OpenImmersiveSpaceAction
     var dismissImmersiveSpace: DismissImmersiveSpaceAction
+
+    func open(_ window: Stage.Window) { openWindow(id: window.rawValue) }
+    func close(_ window: Stage.Window) { dismissWindow(id: window.rawValue) }
+    func openSpace() async -> Bool { await openImmersiveSpace(id: SceneID.theater) == .opened }
+    func closeSpace() async { await dismissImmersiveSpace() }
 }
 
 /// Tells when a view comes and goes, and lends its actions to the script.
@@ -88,7 +94,6 @@ struct Watched: ViewModifier {
 
 enum Script {
     static var actions: [String: Actions] = [:]
-    static let placesAbove = ProcessInfo.processInfo.arguments.contains("above")
     private static var hasStarted = false
     private static var lines: [String] = []
     private static let began = Date.now
@@ -126,7 +131,8 @@ enum Script {
     }
 
     private static func state(_ model: AppModel) {
-        log("space \(model.space), \(model.windows.count) windows, playing \(model.playback.isPlaying) at \(Int(model.playback.time))")
+        let windows = UIApplication.shared.connectedScenes.count { $0.session.role.rawValue == "UIWindowSceneSessionRoleApplication" }
+        log("space \(model.stage.space), \(windows) windows, remote \(model.stage.hasRemote), playing \(model.playback.isPlaying) at \(Int(model.playback.time))")
     }
 
     private static func send(_ name: String, _ text: String? = nil) async {
@@ -188,7 +194,7 @@ enum Script {
             try? await Task.sleep(for: .seconds(5))
         }
         state(model)
-        model.leaveTheater()
+        model.stage.askToLeave()
         await shoot(name, after: 10, model)
     }
 
@@ -212,9 +218,10 @@ enum Script {
         actions["space"]?.dismissWindow(id: SceneID.remote)
         try? await Task.sleep(for: .seconds(5))
         state(model)
-        for _ in 0..<3 { actions["space"]?.openWindow(id: SceneID.remote) }
+        let space = actions["space"]!
+        for _ in 0..<3 { Task { await model.stage.openRemote(with: space) } }
         await shoot("11-remote", after: 8, model)
-        actions["space"]?.openWindow(id: SceneID.remote)
+        Task { await model.stage.openRemote(with: space) }
         await shoot("12-remote-again", after: 4, model)
 
         log("--- captions on a bent screen")
@@ -234,7 +241,7 @@ enum Script {
         model.playback.player.play()
         try? await Task.sleep(for: .seconds(1))
         state(model)
-        model.leaveTheater()
+        model.stage.askToLeave()
         try? await Task.sleep(for: .milliseconds(100))
         await actions["space"]?.dismissImmersiveSpace()
         state(model)
@@ -243,7 +250,7 @@ enum Script {
         log("--- a backdrop, then the theater from there")
         model.playback.close()
         preferences.viewing.surroundings = .stars
-        _ = await actions["main"]?.openImmersiveSpace(id: SceneID.theater)
+        await model.stage.openBackdrop(with: actions["main"]!)
         await shoot("21-backdrop", after: 8, model)
         model.play(sunset, inTheater: true)
         await shoot("22-theater", after: 10, model)

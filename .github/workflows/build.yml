@@ -89,6 +89,8 @@ jobs:
           -derivedDataPath build
       - name: Walk through the app
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env:
+          TEST_RUNNER_EXPECTS_PICTURES: 1
         run: |
           # Shows what keeps the Mac busy, for when this is too slow to finish.
           while sleep 60; do date +%T; uptime; ps -Aceo pcpu,rss,comm -r | head -9; done > busy.log &

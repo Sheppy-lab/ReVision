@@ -4,7 +4,9 @@ import XCTest
 /// `companion/tests/demo_videos.py` draws. The tests run in order, each picking up where the last one left off.
 ///
 /// If `.github/screenshots.py` is running on the Mac, it takes a picture at each stop, and the tests check that what
-/// should be on it is there. They aren't `async`, because XCTest can't stop such a test at its first failure.
+/// should be on it is there. With `TEST_RUNNER_EXPECTS_PICTURES=1` for xcodebuild they fail without it.
+///
+/// They aren't `async`, because XCTest can't stop such a test at its first failure.
 final class TourTests: XCTestCase {
     private static let titles = ["Sunset from the pier", "Seven hours of aurora", "Swimming through a reef", "Alone in the desert"]
     /// Simulators on borrowed Macs can be very slow, and how fast this goes isn't what's being tested.
@@ -40,7 +42,8 @@ final class TourTests: XCTestCase {
         app.buttons["Paste"].firstMatch.tap()
         picture("3-saving", after: 1)
         // The system copies them in the background, and on a busy Mac that has to wait until nothing else wants to run.
-        for title in Self.titles { XCTAssert(card(title, in: app).waitForExistence(timeout: Self.patience * 3), title) }
+        let deadline = Date.now + Self.patience * 5
+        for title in Self.titles { XCTAssert(card(title, in: app).waitForExistence(timeout: max(1, deadline.timeIntervalSinceNow)), title) }
         picture("4-library", describing: app)
     }
 
@@ -162,27 +165,29 @@ final class TourTests: XCTestCase {
         app.buttons["UIA.LinearMediaKit.PlaybackControls.toggle-playback"].firstMatch
     }
 
-    /// Pauses the video, which keeps the player's controls on screen. While it plays they fade away, though a test can't
-    /// tell, and a tap on one of them only brings them back.
+    /// Pauses the video, which keeps the player's controls on screen.
     @MainActor
     private func pause(in app: XCUIApplication) {
         let button = playButton(in: app)
-        for _ in 0..<8 where button.label != "Play" {
-            button.tap()
-            _ = button.wait(for: \.label, toEqual: "Play", timeout: 1)
-        }
-        XCTAssertEqual(button.label, "Play")
+        use(button) { button.wait(for: \.label, toEqual: "Play", timeout: 15) }
     }
 
     /// Taps one of the player's controls and waits for what it leads to.
     @MainActor
     private func open(_ control: XCUIElement, toShow content: XCUIElement) {
-        control.tap()
-        if content.waitForExistence(timeout: 20) { return }
-        // They had faded after all, so that tap only brought them back.
-        control.tap()
-        control.tap()
-        XCTAssert(content.waitForExistence(timeout: 20), "\(control) should lead to \(content)")
+        use(control) { content.waitForExistence(timeout: 15) }
+    }
+
+    /// Taps one of the player's controls until that has worked. While the video plays they fade away, though a test can't tell,
+    /// and then the first tap only brings them back. On a busy Mac they're gone again before a second one, unless it comes with
+    /// the first.
+    @MainActor
+    private func use(_ control: XCUIElement, until hasWorked: () -> Bool) {
+        for attempt in 0..<8 {
+            if attempt % 2 == 0 { control.tap() } else { control.doubleTap() }
+            if hasWorked() { return }
+        }
+        XCTFail("\(control) doesn't work")
     }
 
     /// Goes straight to the big screen from the library, and returns the button for the remote's options.
@@ -211,10 +216,7 @@ final class TourTests: XCTestCase {
 
     // MARK: Looking around
 
-    @MainActor private static var isTakingPictures = false
-
-    /// Gives things a moment to settle, then asks the Mac for a picture. Returns nil if it isn't taking any. Once it has
-    /// taken one, it has to take them all, or the tests would pass without looking.
+    /// Gives things a moment to settle, then asks the Mac for a picture. Returns nil if it isn't taking any.
     @MainActor @discardableResult
     private func picture(_ name: String, after seconds: Double = 3, describing app: XCUIApplication? = nil) -> Sight? {
         Thread.sleep(forTimeInterval: seconds)
@@ -230,8 +232,7 @@ final class TourTests: XCTestCase {
         }.resume()
         answered.wait()
         let sight = answer.flatMap(Sight.init)
-        if sight == nil, Self.isTakingPictures { XCTFail("The Mac took no picture of \(name)") }
-        if sight != nil { Self.isTakingPictures = true }
+        if sight == nil, ProcessInfo.processInfo.environment["EXPECTS_PICTURES"] != nil { XCTFail("The Mac took no picture of \(name)") }
         return sight
     }
 

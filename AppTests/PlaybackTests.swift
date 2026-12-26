@@ -33,6 +33,21 @@ struct PlaybackTests {
         playback.close()
     }
 
+    /// The Digital Crown can close the theater while the video is still loading, and then nobody's there to see it start.
+    @Test func aVideoPausedWhileItLoadsDoesNotStart() async throws {
+        let movie = try await TestMovie.make(width: 320, height: 180, seconds: 60)
+        let item = SavedVideo(title: "Test", duration: 60, width: 320, height: 180)
+        try library.add(item, movingMediaFrom: movie, thumbnail: nil)
+        playback.open(item, at: 0)
+        playback.pause()
+        #expect(await eventually { playback.player.currentItem?.status == .readyToPlay })
+        try await Task.sleep(for: .seconds(1))
+        #expect(!playback.isPlaying)
+        playback.togglePlaying()
+        #expect(await eventually { playback.isPlaying && playback.time > 0 })
+        playback.close()
+    }
+
     @Test func quickSkipsAddUp() async throws {
         _ = try await open(seconds: 60)
         playback.togglePlaying()

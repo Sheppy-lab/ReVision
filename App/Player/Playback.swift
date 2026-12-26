@@ -50,7 +50,7 @@ final class Playback {
     /// Jumps the player hasn't finished making. Until it has, it still reports the time it's leaving.
     @ObservationIgnored private var pendingJumps: Set<UUID> = []
     @ObservationIgnored private var isLoading = false
-    /// Correcting the format of a paused video shouldn't start it.
+    /// Not if it was paused before its format was corrected, or if nobody's there any more to see it.
     @ObservationIgnored private var playsOnceLoaded = true
     @ObservationIgnored private var observation: NSKeyValueObservation?
     @ObservationIgnored private var itemObservation: NSKeyValueObservation?
@@ -127,9 +127,16 @@ final class Playback {
     }
 
     func togglePlaying() {
-        if isPlaying { return player.pause() }
+        if isPlaying { return pause() }
         if duration > 0, time > duration - 0.5 { seek(to: 0) }  // it's over, so this means "again"
+        playsOnceLoaded = true
         player.play()
+    }
+
+    /// Stops the video, or keeps it from starting if it's still loading.
+    func pause() {
+        playsOnceLoaded = false
+        player.pause()
     }
 
     func seek(to time: Double) {

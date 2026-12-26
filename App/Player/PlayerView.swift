@@ -19,7 +19,7 @@ struct PlayerView: View {
             } actions: {
                 Button("Back to the library") { playback.close() }
             }
-        } else if model.space == .theater {
+        } else if model.stage.space == .theater {
             Color.clear  // the picture is on the big screen
         } else {
             SystemPlayer(model: model, skipped: playback.skipped)
@@ -107,7 +107,7 @@ private struct SystemPlayer: UIViewControllerRepresentable {
             _ playerViewController: AVPlayerViewController,
             willEndFullScreenPresentationWithAnimationCoordinator coordinator: any UIViewControllerTransitionCoordinator
         ) {
-            Task { if model.space != .theater { model.playback.close() } }
+            Task { if model.stage.space != .theater { model.playback.close() } }
         }
     }
 }

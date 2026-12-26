@@ -31,11 +31,16 @@ struct SavingTests {
             transfers: TransferSession(identifier: UUID().uuidString))
     }
 
+    /// The system copies videos in the background, once nothing else wants to run. On a busy Mac that can take minutes.
+    private func hasArrived() async -> Bool {
+        await eventually(within: .seconds(900)) { !library.items.isEmpty }
+    }
+
     @Test func aSavedVideoArrivesAndPlays() async throws {
         let link = try #require(YouTubeLink(text: "https://youtu.be/ordinaryvid"))
         downloads.save(link)
         #expect(downloads.isSaving(link))
-        #expect(await eventually { !library.items.isEmpty }, "\(downloads.downloads)")
+        #expect(await hasArrived(), "\(downloads.downloads)")
         let item = try #require(library.items.first)
         #expect(item.title == "A test video")
         #expect(downloads.isSaved(link) && downloads.downloads.isEmpty)
@@ -51,7 +56,7 @@ struct SavingTests {
 
     @Test func captionsComeAlongInEveryFormat() async throws {
         downloads.save(try #require(YouTubeLink(videoID: "ordinaryvid")))
-        #expect(await eventually { !library.items.isEmpty }, "\(downloads.downloads)")
+        #expect(await hasArrived(), "\(downloads.downloads)")
         var item = try #require(library.items.first)
         let playback = Playback(library: library, preferences: preferences)
         playback.showsCaptions = true
@@ -73,7 +78,7 @@ struct SavingTests {
         }
         // The Mac takes one video at a time, so another only gets through once it has let go of those.
         downloads.save(try #require(YouTubeLink(videoID: "ordinaryvid")))
-        #expect(await eventually { !library.items.isEmpty }, "\(downloads.downloads)")
+        #expect(await hasArrived(), "\(downloads.downloads)")
     }
 
     @Test func aVideoThatCannotBeSavedSaysWhy() async throws {
@@ -88,7 +93,8 @@ struct SavingTests {
 
     @Test func theMacTurnsUpByItself() async {
         let looking = Task { await mac.look() }
-        #expect(await eventually { mac.nearby.contains { $0.name == "Test Mac" && $0.address == TestCompanion.address } }, "\(mac.nearby)")
+        // The first time, macOS asks whether it may, and somebody has to notice.
+        #expect(await eventually(within: .seconds(900)) { mac.nearby.contains { $0.name == "Test Mac" && $0.address == TestCompanion.address } }, "\(mac.nearby)")
         #expect(!mac.isLookingForbidden)
         looking.cancel()
         #expect(await eventually { mac.nearby.isEmpty })
@@ -105,7 +111,7 @@ struct SavingTests {
         #expect(await eventually { stranger.paired == nil }, "Settings should offer to pair again")
         #expect(downloads.downloads.first?.stage == .waiting)
         try await stranger.pair(with: TestCompanion.address, code: "123 456")
-        #expect(await eventually { !library.items.isEmpty }, "\(downloads.downloads)")
+        #expect(await hasArrived(), "\(downloads.downloads)")
     }
 
     @Test func pairingOutlastsTheApp() async throws {

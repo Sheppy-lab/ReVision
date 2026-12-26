@@ -82,11 +82,10 @@ struct ViewingControls: View {
     }
 }
 
-/// Changes what's behind the app's ordinary windows, for browsing or for watching without the theater.
+/// Changes what's behind the main window, for browsing or for watching without the theater.
 struct SurroundingsMenu: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.openImmersiveSpace) private var openImmersiveSpace
-    @Environment(\.dismissImmersiveSpace) private var dismissImmersiveSpace
+    private var actions = SceneActions()
 
     var body: some View {
         Menu("Surroundings", systemImage: "moon.stars") {
@@ -102,12 +101,12 @@ struct SurroundingsMenu: View {
 
     private var selection: Binding<ViewingSettings.Surroundings?> {
         Binding {
-            model.space == .closed ? nil : model.preferences.viewing.surroundings
+            model.stage.space == .closed ? nil : model.preferences.viewing.surroundings
         } set: { choice in
             Task {
-                guard let choice else { return await dismissImmersiveSpace() }
+                guard let choice else { return await actions.closeSpace() }
                 model.preferences.viewing.surroundings = choice
-                if model.space == .closed { _ = await openImmersiveSpace(id: SceneID.theater) }
+                await model.stage.openBackdrop(with: actions)
             }
         }
     }

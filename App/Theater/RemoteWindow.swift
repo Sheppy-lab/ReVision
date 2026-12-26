@@ -4,8 +4,7 @@ import SwiftUI
 /// Playback controls and viewing options, within reach while the picture is on the big screen.
 struct RemoteWindow: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.openWindow) private var openWindow
-    @Environment(\.dismissWindow) private var dismissWindow
+    private var actions = SceneActions()
     @Environment(\.scenePhase) private var scenePhase
     @State private var isAdjusting = false
 
@@ -53,8 +52,8 @@ struct RemoteWindow: View {
                     .toggleStyle(.button)
                 Menu("Format", systemImage: "view.3d") { FormatPickers(playback: playback).pickerStyle(.inline) }
                 Spacer()
-                Button("Leave theater", systemImage: "arrow.down.right.and.arrow.up.left") { model.leaveTheater() }
-                    .disabled(model.isLeaving)
+                Button("Leave theater", systemImage: "arrow.down.right.and.arrow.up.left") { model.stage.askToLeave() }
+                    .disabled(model.stage.isLeaving)
             }
 
             if isAdjusting {
@@ -66,20 +65,15 @@ struct RemoteWindow: View {
         .frame(width: 640)
         .animation(.default, value: playback.skipped)
         .onAppear { playback.noticeChoices() }
-        .task(id: isLeftBehind) {
-            guard isLeftBehind else { return }
-            if model.windows.count < 2 { openWindow(id: SceneID.main) }
-            // An app can't close its last window, so this does nothing until the other one is there.
-            while !Task.isCancelled {
-                dismissWindow(id: SceneID.remote)
-                try? await Task.sleep(for: .milliseconds(250))
-            }
+        .background { WindowWatcher { name in model.stage.opened(.remote, name: name) } }
+        .onChange(of: isLeftBehind, initial: true) {
+            if isLeftBehind { Task { await model.stage.handOverToMain(with: actions) } }
         }
     }
 
     /// Whether the theater closed without this window, which is what the Digital Crown and another app's space do. That
     /// app hides this one, and only an app that's being looked at can open a window.
-    private var isLeftBehind: Bool { model.space == .closed && scenePhase == .active }
+    private var isLeftBehind: Bool { model.stage.space != .theater && scenePhase == .active }
 }
 
 private struct Scrubber: View {
