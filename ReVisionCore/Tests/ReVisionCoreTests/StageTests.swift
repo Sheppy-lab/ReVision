@@ -159,7 +159,7 @@ struct StageTests {
         #expect(headset.whatIsOpen == ["main"] && headset.isPlaying && headset.problems.isEmpty, "\(headset)")
     }
 
-    /// Whoever picks surroundings in the meantime still gets them.
+    /// Whoever picks surroundings in the meantime still gets them, and soon, unless visionOS hasn't heard the request at all.
     @Test(arguments: [false, true], [0.5, 6]) func theSpaceClosesEvenIfVisionOSNeverAnswers(isDeaf: Bool, spaceGoes: Double) async {
         let headset = PretendHeadset(pace: .init(spaceGoes: spaceGoes))
         await headset.start()
@@ -169,7 +169,7 @@ struct StageTests {
         headset.leave()
         await headset.pass(seconds: 2)
         headset.chooseSurroundings()
-        await headset.pass(seconds: 8 + spaceGoes)
+        await headset.pass(seconds: (isDeaf ? 8 : 3) + spaceGoes)
         #expect(headset.whatIsOpen == ["main", "surroundings"] && headset.isPlaying && headset.spaces == 2, "\(headset)")
         #expect(headset.problems.isEmpty && headset.mishaps.isEmpty, "\(headset)")
     }

@@ -420,6 +420,61 @@ jobs:
             echo "END PICTURE"
           done
 
+  visits:
+    name: One visit after another (${{ matrix.runner }})
+    if: contains(inputs.parts, 'visits')
+    env:
+      DEVELOPER_DIR: ${{ matrix.runner == 'macos-15' && '/Applications/Xcode_26.3.app/Contents/Developer' || '/Applications/Xcode.app/Contents/Developer' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(inputs.runners) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build
+        run: |
+          python3 .github/screenshots.py screenshots > /dev/null 2>&1 &
+          device=$(xcrun simctl list devices available | grep -E '^ +Apple Vision Pro' | tail -1 | grep -oE '[0-9A-F]{8}-[0-9A-F-]{27}' || true)
+          [ -n "$device" ] || device=$(xcrun simctl create 'Apple Vision Pro' 'Apple Vision Pro')
+          echo "DEVICE=$device" >> "$GITHUB_ENV"
+          cp .github/probe/VisitsApp.swift App/ReVisionApp.swift
+          set -o pipefail
+          xcodebuild build -project ReVision.xcodeproj -scheme ReVision -configuration Release -destination "platform=visionOS Simulator,id=$device" \
+            -derivedDataPath build | grep -E "error:|warning:|\*\* " | sort -u | tee build.log || { grep "error:" build.log | sed -E 's/^.*\/(App|AppTests|UITests)\//::error::\1\//'; exit 1; }
+      - name: Start the simulator
+        run: |
+          xcrun simctl bootstatus "$DEVICE" -b | tail -1
+          for service in managedappdistributiond dt.AutomationModeUI; do
+            xcrun simctl spawn "$DEVICE" launchctl bootout "system/com.apple.$service" || true
+          done
+          # Until it has calmed down, at most eight minutes.
+          for _ in $(seq 48); do
+            load=$(sysctl -n vm.loadavg | awk '{ print int($2) }'); [ "$load" -lt 12 ] && break; sleep 10
+          done
+          uptime
+      - name: Measure
+        run: |
+          limited() { perl -e 'alarm shift; exec @ARGV' "$@"; }
+          limited 120 xcrun simctl install "$DEVICE" "$(find "$PWD/build/Build/Products" -maxdepth 2 -name ReVision.app | head -1)"
+          for way in all only spaces binding early; do
+            echo "=== $way"; date +%T; uptime
+            limited 600 xcrun simctl launch --console-pty "$DEVICE" com.sheppylab.ReVision visits $way > part.log 2>&1 < /dev/null || true
+            grep -aE "STYLE|atal|rror" part.log | cut -c1-700
+            limited 30 xcrun simctl terminate "$DEVICE" com.sheppylab.ReVision || true
+            sleep 5
+          done
+      - name: Print some of the pictures
+        if: always()
+        run: |
+          ls -tr screenshots/*.png | while read -r picture; do
+            sips --resampleHeightWidthMax 240 -s format jpeg -s formatOptions 40 "$picture" --out small.jpg > /dev/null
+            echo "PICTURE $(basename "$picture" .png)"
+            base64 -b 4000 -i small.jpg
+            echo "END PICTURE"
+          done
+
   full:
     name: The whole app job (${{ matrix.runner }})
     if: contains(inputs.parts, 'full')
