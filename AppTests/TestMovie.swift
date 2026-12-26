@@ -3,10 +3,11 @@ import AVFoundation
 /// Movies made on the spot, so the tests need no media files.
 nonisolated enum TestMovie {
     /// Every frame is red in its upper half and blue in its lower half, or the other way around once they've swapped.
-    /// With a picture for each eye, the left one is red and the right one blue.
+    /// With a picture for each eye, the left one is red and the right one blue. In HDR they're as bright as here, and
+    /// have a lot of room above them.
     @concurrent
     static func make(
-        width: Int, height: Int, seconds: Int = 1, turned: Bool = false, sideBySide: Bool = false, swapsAfter: Int = .max
+        width: Int, height: Int, seconds: Int = 1, turned: Bool = false, sideBySide: Bool = false, isHDR: Bool = false, swapsAfter: Int = .max
     ) async throws -> URL {
         let url = URL.temporaryDirectory.appending(path: "\(UUID()).mp4")
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
@@ -19,8 +20,8 @@ nonisolated enum TestMovie {
         guard writer.startWriting() else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
         writer.startSession(atSourceTime: .zero)
 
-        let frame = try picture(width: width, height: height) { x, y in sideBySide ? x < width / 2 : y < height / 2 }
-        let swapped = try picture(width: width, height: height) { x, y in sideBySide ? x >= width / 2 : y >= height / 2 }
+        let frame = try picture(width: width, height: height, isHDR: isHDR) { x, y in sideBySide ? x < width / 2 : y < height / 2 }
+        let swapped = try picture(width: width, height: height, isHDR: isHDR) { x, y in sideBySide ? x >= width / 2 : y >= height / 2 }
         for index in 0..<(seconds * 30) {
             while !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(5)) }
             adaptor.append(index / 30 < swapsAfter ? frame : swapped, withPresentationTime: CMTime(value: CMTimeValue(index), timescale: 30))
@@ -31,7 +32,7 @@ nonisolated enum TestMovie {
         return url
     }
 
-    private static func picture(width: Int, height: Int, isRed: (Int, Int) -> Bool) throws -> CVPixelBuffer {
+    private static func picture(width: Int, height: Int, isHDR: Bool, isRed: (Int, Int) -> Bool) throws -> CVPixelBuffer {
         var frame: CVPixelBuffer?
         CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_32BGRA, [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &frame)
         guard let frame else { throw CocoaError(.fileWriteUnknown) }
@@ -39,11 +40,20 @@ nonisolated enum TestMovie {
         defer { CVPixelBufferUnlockBaseAddress(frame, []) }
         let rowLength = CVPixelBufferGetBytesPerRow(frame)
         let bytes = CVPixelBufferGetBaseAddress(frame)!.assumingMemoryBound(to: UInt8.self)
+        // What HDR calls 148 out of 255 is as bright as white is otherwise.
+        let full: UInt8 = isHDR ? 148 : 255
         for y in 0..<height {
             for x in 0..<width {
                 let pixel = bytes + y * rowLength + x * 4
-                (pixel[0], pixel[1], pixel[2], pixel[3]) = isRed(x, y) ? (0, 0, 255, 255) : (255, 0, 0, 255)
+                (pixel[0], pixel[1], pixel[2], pixel[3]) = isRed(x, y) ? (0, 0, full, 255) : (full, 0, 0, 255)
             }
+        }
+        if isHDR {
+            for (key, value) in [
+                (kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_2020),
+                (kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ),
+                (kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_2020),
+            ] { CVBufferSetAttachment(frame, key, value, .shouldPropagate) }
         }
         return frame
     }

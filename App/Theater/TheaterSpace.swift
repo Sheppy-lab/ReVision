@@ -37,6 +37,7 @@ struct TheaterSpace: View {
         .persistentSystemOverlays(model.space == .theater ? .hidden : .automatic)
         .onChange(of: arrangement, initial: true) { scene.arrange(arrangement, for: playback) }
         .onChange(of: model.recentering) { Task { await scene.faceViewer() } }
+        .onWorldRecenter { Task { await scene.faceViewer() } }  // someone held the Digital Crown
         .onChange(of: nowPlaying, initial: true) { _, now in
             guard now.isInTheater else { return headphones.turnOff() }
             headphones.turnOn(for: playback)
@@ -59,8 +60,9 @@ struct TheaterSpace: View {
 
     private var surroundingsEffect: SurroundingsEffect? {
         let viewing = model.preferences.viewing
+        guard viewing.surroundings == .room, !model.isVideoAllAround else { return nil }
         // The system wants to know how much of the room's light to leave, not how much to take away.
-        return viewing.surroundings == .room ? .dim(intensity: Double(1 - viewing.dimming)) : nil
+        return .dim(intensity: Double(1 - viewing.dimming))
     }
 
     private var nowPlaying: NowPlaying {

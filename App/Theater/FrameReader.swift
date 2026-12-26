@@ -37,11 +37,17 @@ final class FrameReader {
     }
 
     private func open(_ asset: AVAsset) {
-        // Asking for frames this small lets the video hardware do the averaging.
-        let output = AVPlayerItemVideoOutput(pixelBufferAttributes: [
+        // Asking for frames this small lets the video hardware do the averaging, and without asking for ordinary colours,
+        // HDR would come out pale.
+        let output = AVPlayerItemVideoOutput(outputSettings: [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
             kCVPixelBufferWidthKey as String: 32,
             kCVPixelBufferHeightKey as String: 18,
+            AVVideoColorPropertiesKey: [
+                AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
+                AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
+                AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2,
+            ],
         ])
         let item = AVPlayerItem(asset: asset)
         item.add(output)

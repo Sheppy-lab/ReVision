@@ -41,13 +41,11 @@ jobs:
           python3 companion/tests/demo_videos.py demo &  # done long before the app is built
           FAKE_CATALOG=$PWD/demo/catalog.json python3 companion/tests/serve_for_tests.py 8733 > companion.log 2>&1 &
           python3 .github/screenshots.py screenshots > /dev/null 2>&1 &
-      # It takes a while to start, so it may as well do that while the app is being built. Now and then a fresh
-      # Mac has no simulators yet.
-      - name: Start a simulator
+      # Now and then a fresh Mac has no simulators yet.
+      - name: Find a simulator
         run: |
           device=$(xcrun simctl list devices available | grep -E '^ +Apple Vision Pro' | tail -1 | grep -oE '[0-9A-F]{8}-[0-9A-F-]{27}' || true)
           [ -n "$device" ] || device=$(xcrun simctl create 'Apple Vision Pro' 'Apple Vision Pro')
-          xcrun simctl boot "$device"
           echo "DEVICE=$device" >> "$GITHUB_ENV"
       - name: Build
         id: build
@@ -56,6 +54,9 @@ jobs:
           -project ReVision.xcodeproj -scheme ReVision
           -destination "platform=visionOS Simulator,id=$DEVICE"
           -derivedDataPath build
+      # Not any sooner: starting up keeps the whole Mac busy, and building next to that takes ten times as long.
+      - name: Start the simulator
+        run: xcrun simctl bootstatus "$DEVICE" -b
       - name: Test the parts
         run: >
           xcodebuild test-without-building -only-testing:ReVisionTests

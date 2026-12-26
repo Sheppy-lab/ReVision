@@ -19,8 +19,9 @@ struct TheaterTests {
     }
 
     /// Plays a minute of red over blue, which swap places after half of it.
-    private func play(_ layout: VideoLayout = VideoLayout()) async throws {
-        let movie = try await TestMovie.make(width: 320, height: 180, seconds: 60, sideBySide: layout.eyes == .sideBySide, swapsAfter: 30)
+    private func play(_ layout: VideoLayout = VideoLayout(), isHDR: Bool = false) async throws {
+        let movie = try await TestMovie.make(
+            width: 320, height: 180, seconds: 60, sideBySide: layout.eyes == .sideBySide, isHDR: isHDR, swapsAfter: 30)
         var item = SavedVideo(title: "Test", duration: 60, width: 320, height: 180)
         item.layout = layout
         try library.add(item, movingMediaFrom: movie, thumbnail: nil)
@@ -71,7 +72,7 @@ struct TheaterTests {
 
     @Test func immersiveVideoSurroundsTheViewer() throws {
         arrange(ViewingSettings(surroundings: .stars), layout: VideoLayout(eyes: .sideBySide, shape: .dome180))
-        #expect(try #require(systemScreen?.components[VideoPlayerComponent.self]).desiredImmersiveViewingMode == .full)
+        #expect(try #require(systemScreen?.components[VideoPlayerComponent.self]).desiredImmersiveViewingMode == .progressive)
         // Wherever someone looks, there has to be something to tap, or a closed remote couldn't be brought back.
         #expect(systemScreen?.components[CollisionComponent.self]?.shapes.count == 6)
     }
@@ -126,11 +127,26 @@ struct TheaterTests {
         playback.close()
     }
 
+    @Test func hdrGlowsAsStronglyAsItShould() async throws {
+        try await play(isHDR: true)
+        let frames = FrameReader()
+        var frame: CVPixelBuffer?
+        #expect(await eventually { frame = frames.nextFrame(of: playback.player); return frame != nil })
+        let top = color(in: try #require(frame), x: 16, y: 2)
+        #expect(top.red > 200 && top.green < 60 && top.blue < 60, "\(top)")
+        playback.close()
+    }
+
     private func isRed(_ frame: CVPixelBuffer, x: Int, y: Int) -> Bool {
+        let pixel = color(in: frame, x: x, y: y)
+        return pixel.red > pixel.blue
+    }
+
+    private func color(in frame: CVPixelBuffer, x: Int, y: Int) -> (red: UInt8, green: UInt8, blue: UInt8) {
         CVPixelBufferLockBaseAddress(frame, .readOnly)
         defer { CVPixelBufferUnlockBaseAddress(frame, .readOnly) }
         let pixel = CVPixelBufferGetBaseAddress(frame)! + y * CVPixelBufferGetBytesPerRow(frame) + x * 4
-        return pixel.load(fromByteOffset: 2, as: UInt8.self) > pixel.load(as: UInt8.self)  // blue, green, red
+        return (pixel.load(fromByteOffset: 2, as: UInt8.self), pixel.load(fromByteOffset: 1, as: UInt8.self), pixel.load(as: UInt8.self))
     }
 
     @Test func theBackdropHasNoScreen() {

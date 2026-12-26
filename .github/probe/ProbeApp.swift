@@ -41,7 +41,7 @@ struct ProbeApp: App {
         ImmersiveSpace(id: "bare") {
             BareSpace(bare: bare)
         }
-        .immersionStyle(selection: .constant(bare.style), in: .mixed, .full)
+        .immersionStyle(selection: .constant(bare.style), in: .mixed, .full, .progressive(0.01...1, initialAmount: 1))
     }
 }
 
@@ -123,8 +123,12 @@ struct BareSpace: View {
 @Observable
 final class Bare {
     var isFull = false
+    var isProgressive = false
     var effect: SurroundingsEffect?
-    var style: any ImmersionStyle { isFull ? .full : .mixed }
+    var style: any ImmersionStyle {
+        if isProgressive { return .progressive(0.01...1, initialAmount: 1) }
+        return isFull ? .full : .mixed
+    }
     @ObservationIgnored let root = Entity()
     @ObservationIgnored private var player = AVPlayer()
 
@@ -287,6 +291,13 @@ final class Bare {
             await shoot("35-360-full", root)
             show(screen(play(AVURLAsset(url: try await Self.labelledFile(copying: file("desertde360"))))) { $0.desiredImmersiveViewingMode = .full })
             await shoot("37-360-file", root)
+
+            isProgressive = true
+            show(screen(play(reef)) { $0.desiredImmersiveViewingMode = .progressive })
+            await shoot("40-180-progressive", root, after: 6)
+            show(screen(play(desert)) { $0.desiredImmersiveViewingMode = .progressive })
+            await shoot("41-360-progressive", root)
+            isProgressive = false
 
             let ball = ModelEntity(mesh: .generateSphere(radius: 20), materials: [VideoMaterial(avPlayer: play(AVURLAsset(url: file("desertde360"))))])
             ball.scale.x = -1

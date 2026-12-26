@@ -26,7 +26,7 @@ struct ReVisionApp: App {
             TheaterSpace()
                 .environment(model)
         }
-        .immersionStyle(selection: .constant(model.immersionStyle), in: .mixed, .full)
+        .immersionStyle(selection: .constant(model.immersionStyle), in: .mixed, .full, AppModel.allAround)
     }
 }
 

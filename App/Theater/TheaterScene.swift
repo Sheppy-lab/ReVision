@@ -99,7 +99,7 @@ final class TheaterScene {
         var component = VideoPlayerComponent(avPlayer: player)
         // Only matters to videos with a picture for each eye. Spatial ones have that without `layout` saying so.
         component.desiredViewingMode = .stereo
-        component.desiredImmersiveViewingMode = layout.shape == .screen ? .portal : .full
+        component.desiredImmersiveViewingMode = layout.shape == .screen ? .portal : .progressive
         let entity = Entity()
         entity.components.set(component)
         return entity

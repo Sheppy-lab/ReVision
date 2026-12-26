@@ -6,8 +6,20 @@ struct ViewingControls: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
+        VStack(spacing: 18) {
+            if model.playback.layout.shape == .screen {
+                screenControls
+            } else {
+                Text("This video is all around you. Turn the Digital Crown to see more or less of your room.")
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+            Button("Bring it in front of me", systemImage: "scope") { model.recentering += 1 }
+        }
+    }
+
+    @ViewBuilder private var screenControls: some View {
         @Bindable var preferences = model.preferences
-        let isImmersive = model.playback.layout.shape != .screen
 
         VStack(spacing: 18) {
             HStack(spacing: 10) {
@@ -47,10 +59,7 @@ struct ViewingControls: View {
                 row("Dim room", $preferences.viewing.dimming, in: 0...1, value: percent(preferences.viewing.dimming))
                     .disabled(preferences.viewing.surroundings != .room)
             }
-
-            Button("Bring the screen to me", systemImage: "scope") { model.recentering += 1 }
         }
-        .disabled(isImmersive)  // immersive video fills the view, so there's no screen to arrange
     }
 
     private func row(_ name: String, _ value: Binding<Float>, in range: ClosedRange<Float>, value text: String) -> some View {

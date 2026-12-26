@@ -48,10 +48,16 @@ final class AppModel {
         playback = Playback(library: library, preferences: preferences)
     }
 
+    /// Whether a 180° or 360° video takes the place of the screen and what's around it.
+    var isVideoAllAround: Bool { space == .theater && playback.layout.shape != .screen }
+
+    /// Hides everything else at first, and turning the Digital Crown lets the room back in.
+    static let allAround = ProgressiveImmersionStyle.progressive(0.01...1, initialAmount: 1)
+
     /// Dimming the room keeps it visible. Everything else replaces it.
     var immersionStyle: any ImmersionStyle {
-        let isImmersiveVideo = space == .theater && playback.layout.shape != .screen
-        return preferences.viewing.surroundings == .room && !isImmersiveVideo ? .mixed : .full
+        if isVideoAllAround { return Self.allAround }
+        return preferences.viewing.surroundings == .room ? .mixed : .full
     }
 
     func play(_ item: SavedVideo, fromStart: Bool = false, inTheater: Bool = false) {
