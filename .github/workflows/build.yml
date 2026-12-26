@@ -41,12 +41,20 @@ jobs:
           python3 companion/tests/demo_videos.py demo &  # done long before the app is built
           FAKE_CATALOG=$PWD/demo/catalog.json python3 companion/tests/serve_for_tests.py 8733 > companion.log 2>&1 &
           python3 .github/screenshots.py screenshots > /dev/null 2>&1 &
+      # It takes a while to start, so it may as well do that while the app is being built. Now and then a fresh
+      # Mac has no simulators yet.
+      - name: Start a simulator
+        run: |
+          device=$(xcrun simctl list devices available | grep -E '^ +Apple Vision Pro' | tail -1 | grep -oE '[0-9A-F]{8}-[0-9A-F-]{27}' || true)
+          [ -n "$device" ] || device=$(xcrun simctl create 'Apple Vision Pro' 'Apple Vision Pro')
+          xcrun simctl boot "$device"
+          echo "DEVICE=$device" >> "$GITHUB_ENV"
       - name: Build and test
         run: >
           set -o pipefail;
           xcodebuild test
           -project ReVision.xcodeproj -scheme ReVision
-          -destination 'platform=visionOS Simulator,name=Apple Vision Pro'
+          -destination "platform=visionOS Simulator,id=$DEVICE"
           -derivedDataPath build
           | tee build.log
       - name: Print small copies of the screenshots

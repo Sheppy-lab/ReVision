@@ -22,10 +22,10 @@ downloader = companion.Downloader(
     ffprobe=companion.find_tool("ffprobe") or "ffprobe",
     sponsorblock="http://127.0.0.1:9",  # nothing listens here, so lookups fail fast
 )
-jobs = companion.JobQueue(folder / "jobs", downloader)
 pairing = companion.Pairing(folder / "devices.json", code="123456", delay=0)
 port = int(sys.argv[1]) if len(sys.argv) > 1 else 0
-server = companion.CompanionServer(("127.0.0.1", port), "Test Mac", jobs, pairing)
+server = companion.CompanionServer(("127.0.0.1", port), "Test Mac", pairing)
+server.jobs = companion.JobQueue(folder / "jobs", downloader)
 port = server.server_address[1]
 announcement = companion.advertise("Test Mac", "127.0.0.1", port)
 print(f"listening on {port}", flush=True)

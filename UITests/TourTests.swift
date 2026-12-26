@@ -144,6 +144,7 @@ final class TourTests: XCTestCase {
         _ = try? await URLSession.shared.data(for: request)
     }
 
+    @MainActor
     override func tearDown() async throws {
         if testRun?.hasSucceeded == false { await picture("failed-\(name.filter(\.isLetter))", describing: XCUIApplication()) }
     }

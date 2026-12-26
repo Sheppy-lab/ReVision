@@ -7,6 +7,7 @@ import os
 import re
 import secrets
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -16,6 +17,7 @@ import time
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE.parent))
@@ -37,7 +39,8 @@ class CompanionTestCase(unittest.TestCase):
         downloader = companion.Downloader(ytdlp=str(HERE / "fake_ytdlp.py"), sponsorblock="http://127.0.0.1:9")
         self.jobs = companion.JobQueue(self.folder / "jobs", downloader)
         self.pairing = companion.Pairing(self.folder / "devices.json", code="123456", delay=0)
-        self.server = companion.CompanionServer(("127.0.0.1", 0), "Test Mac", self.jobs, self.pairing)
+        self.server = companion.CompanionServer(("127.0.0.1", 0), "Test Mac", self.pairing)
+        self.server.jobs = self.jobs
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.addCleanup(self.stop, self.server, self.jobs)
 
@@ -105,6 +108,10 @@ class PairingTests(CompanionTestCase):
         self.assertNotEqual(self.pairing.code, "123456")
         self.assertEqual(self.json("POST", "/v1/pair", {"code": "123456"})[0], 403)
 
+    def test_the_code_can_be_typed_in_any_digits(self):
+        self.assertIn("token", self.json("POST", "/v1/pair", {"code": "١٢٣ ٤٥٦"})[1])
+        self.assertEqual(self.json("POST", "/v1/pair", {"code": "一二三"})[0], 403)
+
     def test_web_pages_cannot_post(self):
         headers = {"Content-Type": "text/plain"}
         self.assertEqual(self.json("POST", "/v1/pair", {"code": "123456"}, headers)[0], 400)
@@ -121,32 +128,63 @@ class PairingTests(CompanionTestCase):
 class StartingTests(unittest.TestCase):
     """The program as a whole, started the way people start it."""
 
-    def test_it_starts_pairs_and_stops(self):
-        folder = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+    def setUp(self):
+        self.folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.folder, ignore_errors=True)
         for tool in companion.TOOLS:
-            (folder / tool).symlink_to(HERE / "fake_ytdlp.py")  # nothing here asks for more than a version
-        places = {"HOME": str(folder), "XDG_DATA_HOME": str(folder), "PATH": f"{folder}{os.pathsep}{os.environ['PATH']}"}
+            (self.folder / tool).symlink_to(HERE / "fake_ytdlp.py")  # nothing here asks for more than a version
+        places = {"HOME": str(self.folder), "XDG_DATA_HOME": str(self.folder)}
+        environment = mock.patch.dict(os.environ, {**places, "PATH": f"{self.folder}{os.pathsep}{os.environ['PATH']}"})
+        environment.start()
+        self.addCleanup(environment.stop)
         with socket.create_server(("127.0.0.1", 0)) as probe:
-            port = probe.getsockname()[1]
+            self.port = probe.getsockname()[1]
 
-        command = [sys.executable, companion.__file__, "--port", str(port)]
-        with subprocess.Popen(command, stdout=subprocess.PIPE, text=True, env={**os.environ, **places}) as process:
-            limit = threading.Timer(30, process.kill)
-            limit.start()
-            self.addCleanup(limit.cancel)
-            welcome = ""
-            while "Press Control-C" not in welcome:
-                line = process.stdout.readline()
-                self.assertTrue(line, f"it stopped early: {welcome}")
-                welcome += line
-            code = re.search(r"Pairing code +(\d{3} \d{3})", welcome).group(1)
-            connection = http.client.HTTPConnection("127.0.0.1", port, timeout=20)
-            connection.request("POST", "/v1/pair", json.dumps({"code": code}), {"Content-Type": "application/json"})
-            self.assertIn("token", json.loads(connection.getresponse().read()))
-            connection.close()
-            process.terminate()
-            self.assertEqual(process.wait(20), 0)
+    def start(self):
+        """Starts it and waits until it's ready. Returns the process and what it said."""
+        command = [sys.executable, companion.__file__, "--port", str(self.port)]
+        process = subprocess.Popen(command, stdout=subprocess.PIPE, text=True)
+        limit = threading.Timer(30, process.kill)
+        limit.start()
+        for cleanup in (process.stdout.close, process.wait, process.kill, limit.cancel):
+            self.addCleanup(cleanup)
+        said = ""
+        while "Press Control-C" not in said:
+            line = process.stdout.readline()
+            if not line:
+                break
+            said += line
+        return process, said
+
+    def ask(self, method, path, body=None):
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=20)
+        connection.request(method, path, json.dumps(body) if body else None, {"Content-Type": "application/json"})
+        answer = json.loads(connection.getresponse().read())
+        connection.close()
+        return answer
+
+    def test_it_starts_pairs_and_stops(self):
+        process, said = self.start()
+        code = re.search(r"Pairing code +(\d{3} \d{3})", said).group(1)
+        self.assertIn("token", self.ask("POST", "/v1/pair", {"code": code}))
+        process.terminate()
+        self.assertEqual(process.wait(20), 0)
+
+    def test_closing_the_window_ends_it_properly(self):
+        process, _ = self.start()
+        self.assertIn("name", self.ask("GET", "/v1/hello"))
+        process.send_signal(signal.SIGHUP)
+        self.assertEqual(process.wait(20), 0)
+
+    def test_a_second_copy_leaves_the_first_ones_work_alone(self):
+        self.start()
+        half_finished = companion.data_folder() / "jobs/abc/source.mp4.part"
+        half_finished.parent.mkdir()
+        half_finished.write_text("half a video")
+        second, said = self.start()
+        self.assertEqual(second.wait(20), 1)
+        self.assertIn("already running", said)
+        self.assertTrue(half_finished.exists())
 
     @unittest.skipUnless(companion.ON_MAC, "only Macs come with Bonjour's dns-sd")
     def test_the_headset_can_find_it(self):
@@ -356,6 +394,18 @@ class DecisionTests(unittest.TestCase):
         for value, wanted in ((0.4, 0.4), (0.3, 0.4), (1.7, 1.0)):
             job.advance(value)
             self.assertEqual(job.progress, wanted)
+
+    def test_captions_arent_the_picture(self):
+        job, streams = companion.Job(id="1", folder=Path("."), video_id="ordinaryvid"), []
+        for name, done, wanted in (("source.en.vtt", 1, None), ("source.f137.mp4", 0.5, 0.45), ("source.f140.m4a", 1, 1.0)):
+            companion.Downloader._read_progress(job, {"filename": name, "downloaded_bytes": done * 100, "total_bytes": 100}, streams)
+            self.assertEqual(job.progress, wanted)
+
+    def test_captions_go_by_youtubes_names(self):
+        for language, wanted in (("en", "en,en-.*"), ("he", "he,he-.*,iw,iw-.*"), ("nb", "nb,nb-.*,no,no-.*")):
+            job = companion.Job(id="1", folder=Path("."), video_id="ordinaryvid", captions=language)
+            command = companion.Downloader().ytdlp_command(job)
+            self.assertEqual(command[command.index("--sub-langs") + 1], wanted)
 
     def test_version_dates(self):
         self.assertIsNone(companion.age_in_days("nightly"))

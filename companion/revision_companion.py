@@ -28,6 +28,7 @@ import subprocess
 import sys
 import threading
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -47,6 +48,9 @@ TOOLS = {"yt-dlp": "yt-dlp", "deno": "deno", "ffmpeg": "ffmpeg", "ffprobe": "ffm
 
 VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
 LANGUAGE = re.compile(r"[a-z]{2,3}")
+# Languages YouTube files under another code than the headset does.
+YOUTUBE_LANGUAGES = {"he": "iw", "nb": "no", "nn": "no"}
+CAPTION_FILES = (".vtt", ".srt", ".ttml", ".ass", ".srv1", ".srv2", ".srv3", ".json3")
 HEIGHTS = (720, 1080, 1440, 2160, 4320)
 
 # A finished video waits this long for the headset to collect it.
@@ -314,7 +318,11 @@ class Downloader:
         codec = "h264" if job.max_height <= 1080 else "av01"
         # 180° and 360° videos are spread all around the viewer, so they need 4K to be watchable whatever
         # was asked for. YouTube wraps some of them around a cube ("mesh"), which would need converting.
-        choices = ["bv*[format_note*=equi][height>=2160]", "bv*[format_note*=mesh][height>=2160]", "bv*[format_note*=equi]", "bv*"]
+        choices = ["bv*[format_note*=equi][height>=2160]", "bv*[format_note*=mesh][height>=2160]", "bv*[format_note*=equi]"]
+        # YouTube's "1080p" of a widescreen film is 1920 by 804, and its 1440p has 1072 lines. Going by lines alone
+        # would get the bigger one, so the longer side counts too, with a little slack for pictures wider than 16:9.
+        longest = job.max_height * 32 // 15
+        choices += [f"bv*[width<=?{longest}][height<=?{longest}]", "bv*"]
         if job.plays_av1:
             choices.insert(0, "bv*[format_note*=equi][height>=2160][vcodec^=av01]")
         command = [
@@ -341,7 +349,8 @@ class Downloader:
             "--output", "source.%(ext)s",
         ]  # fmt: skip
         if job.captions:
-            command += ["--write-subs", "--embed-subs", "--sub-langs", f"{job.captions},{job.captions}-.*"]
+            names = dict.fromkeys([job.captions, YOUTUBE_LANGUAGES.get(job.captions, job.captions)])
+            command += ["--write-subs", "--embed-subs", "--sub-langs", ",".join(f"{name},{name}-.*" for name in names)]
         return command + ["--", self.address.format(id=job.video_id)]
 
     def _download(self, job: Job) -> Path:
@@ -373,7 +382,9 @@ class Downloader:
     def _read_progress(job: Job, progress: dict, streams: list) -> None:
         if job.state != "downloading":
             job.move_to("downloading")
-        name = progress.get("filename")
+        name = progress.get("filename") or ""
+        if name.endswith(CAPTION_FILES):
+            return  # these come first and take no time
         if name not in streams:
             streams.append(name)
         total = progress.get("total_bytes") or progress.get("total_bytes_estimate")
@@ -688,7 +699,8 @@ class Pairing:
 
     def pair(self, code: str, device: str) -> str:
         with self.lock:  # one guess at a time, each wrong one slow
-            if not hmac.compare_digest(re.sub(r"\D", "", code), self.code):
+            digits = "".join(str(unicodedata.decimal(digit)) for digit in re.findall(r"\d", code))  # ١ is 1 too
+            if not hmac.compare_digest(digits, self.code):
                 time.sleep(self.delay)
                 self.failures += 1
                 if self.failures >= self.ATTEMPTS:
@@ -916,10 +928,11 @@ def byte_range(header: Optional[str], size: int) -> Optional[tuple]:
 
 class CompanionServer(ThreadingHTTPServer):
     daemon_threads = True
+    jobs: JobQueue  # set before the first request is served
 
-    def __init__(self, address: tuple, name: str, jobs: JobQueue, pairing: Pairing):
+    def __init__(self, address: tuple, name: str, pairing: Pairing):
         super().__init__(address, Handler)
-        self.name, self.jobs, self.pairing = name, jobs, pairing
+        self.name, self.pairing = name, pairing
 
 
 # MARK: Starting up
@@ -975,10 +988,12 @@ def main() -> int:
     downloader = Downloader(ytdlp=tools["yt-dlp"], ffmpeg=tools["ffmpeg"], ffprobe=tools["ffprobe"])
     pairing = Pairing(folder / "devices.json")
     try:
-        server = CompanionServer(("0.0.0.0", options.port), name, JobQueue(folder / "jobs", downloader), pairing)
+        server = CompanionServer(("0.0.0.0", options.port), name, pairing)
     except OSError as error:
         print(f"Couldn't start on port {options.port}: {error}. Is the companion already running?")
         return 1
+    # Opening the queue clears away half-finished downloads. Until the port is ours, they could be another copy's.
+    server.jobs = JobQueue(folder / "jobs", downloader)
 
     print(
         f"""
@@ -997,7 +1012,8 @@ def main() -> int:
         print(f"  yt-dlp is {days} days old. If downloads fail, run: brew upgrade yt-dlp\n")
 
     announcement = advertise(name, hostname, options.port)
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    for ending in (signal.SIGTERM, signal.SIGHUP):  # the second is what closing the Terminal window sends
+        signal.signal(ending, lambda *_: sys.exit(0))
     try:
         server.serve_forever()
     except KeyboardInterrupt:
