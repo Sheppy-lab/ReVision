@@ -69,6 +69,15 @@ struct TheaterTests {
         #expect(shapes[7].max.z < 0.15 && shapes[8].max.z < 0.15)
     }
 
+    @Test(arguments: [ViewingSettings(width: 13, distance: 8, curve: 0.6), ViewingSettings(width: 20, distance: 4, curve: 1)])
+    func captionsStayAboveTheRemote(viewing: ViewingSettings) throws {
+        arrange(viewing)
+        let caption = try #require(scene.root.first { $0.components.has(ViewAttachmentComponent.self) }).position(relativeTo: nil)
+        let screen = try #require(curvedScreen).position(relativeTo: nil)
+        let degreesDown = atan2(screen.y - caption.y, -caption.z) * 180 / .pi
+        #expect(degreesDown > 15 && degreesDown < 23, "The remote starts at about 23°, not \(degreesDown)°")
+    }
+
     @Test func anUprightVideoFitsTheSameSeat() throws {
         arrange(ViewingSettings(width: 6), aspectRatio: 9 / 16)
         #expect(abs(try #require(systemScreen).scale.y - 6 * 9 / 16) < 0.01)  // the system draws it a metre tall

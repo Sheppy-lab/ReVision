@@ -166,9 +166,10 @@ final class TheaterScene {
         }
 
         // Text keeps the same apparent size however far away the screen is. A long line needs more room in front of it
-        // then, or the sides of the bend would cover its ends.
+        // then, or the sides of the bend would cover its ends. A tall screen up close reaches down behind the remote,
+        // where nobody could read it.
         caption.scale = SIMD3(repeating: viewing.distance / 1.3)
-        caption.position = [0, -height * 0.4, 0.15 + viewing.distance * 0.035]
+        caption.position = [0, -min(height * 0.4, viewing.distance * 0.37), 0.15 + viewing.distance * 0.035]
     }
 
     private func place() {

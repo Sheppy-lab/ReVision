@@ -362,6 +362,49 @@ jobs:
             echo "END PICTURE"
           done
 
+  backdrop:
+    name: Surroundings of the library (${{ matrix.runner }}, ${{ matrix.way }} way)
+    if: contains(inputs.parts, 'backdrop')
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(inputs.runners) }}
+        way: [old, new]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build
+        run: |
+          python3 .github/screenshots.py screenshots > /dev/null 2>&1 &
+          device=$(xcrun simctl list devices available | grep -E '^ +Apple Vision Pro' | tail -1 | grep -oE '[0-9A-F]{8}-[0-9A-F-]{27}' || true)
+          [ -n "$device" ] || device=$(xcrun simctl create 'Apple Vision Pro' 'Apple Vision Pro')
+          echo "DEVICE=$device" >> "$GITHUB_ENV"
+          if [ "${{ matrix.way }}" = old ]; then cp .github/probe/OldViewingControls.swift App/Theater/ViewingControls.swift; fi
+          set -o pipefail
+          xcodebuild build-for-testing -project ReVision.xcodeproj -scheme ReVision -destination "platform=visionOS Simulator,id=$device" \
+            -derivedDataPath build | grep -E "error:|warning:|\*\* " | sort -u | tee build.log || { grep "error:" build.log | sed -E 's/^.*\/(App|AppTests|UITests)\//::error::\1\//'; exit 1; }
+      - name: Start the simulator
+        run: xcrun simctl bootstatus "$DEVICE" -b | tail -1
+      - name: Change the surroundings
+        env:
+          TEST_RUNNER_EXPECTS_PICTURES: 1
+        run: |
+          xcodebuild test-without-building -only-testing:ReVisionUITests/TourTests/test6ChangeTheSurroundings -retry-tests-on-failure -test-iterations 2 \
+            -project ReVision.xcodeproj -scheme ReVision -destination "platform=visionOS Simulator,id=$DEVICE" -derivedDataPath build > test.log 2>&1 || true
+          grep -E "error:|Test Case" test.log
+      - name: Print small copies of the screenshots
+        if: always()
+        run: |
+          shopt -s nullglob
+          for text in screenshots/*.txt; do echo "TEXT $(basename "$text" .txt)"; cat "$text"; echo; done
+          for picture in screenshots/*.png; do
+            sips --resampleHeightWidthMax 700 -s format jpeg -s formatOptions 45 "$picture" --out small.jpg > /dev/null
+            echo "PICTURE $(basename "$picture" .png)"
+            base64 -b 4000 -i small.jpg
+            echo "END PICTURE"
+          done
+
   bonjour:
     name: Can the app find the Mac (${{ matrix.runner }}, ${{ matrix.copy }})
     if: contains(inputs.parts, 'bonjour')

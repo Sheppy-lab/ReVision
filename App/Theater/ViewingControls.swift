@@ -86,6 +86,8 @@ struct ViewingControls: View {
 struct SurroundingsMenu: View {
     @Environment(AppModel.self) private var model
     private var actions = SceneActions()
+    /// How often something was picked that needs the space.
+    @State private var choices = 0
 
     var body: some View {
         Menu("Surroundings", systemImage: "moon.stars") {
@@ -97,16 +99,19 @@ struct SurroundingsMenu: View {
                 }
             }
         }
+        // Not right away: the space keeps the style that it's opened with, and until its next update SwiftUI has the old one.
+        .onChange(of: choices) { Task { await model.stage.openBackdrop(with: actions) } }
     }
 
     private var selection: Binding<ViewingSettings.Surroundings?> {
         Binding {
             model.stage.space == .closed ? nil : model.preferences.viewing.surroundings
         } set: { choice in
-            Task {
-                guard let choice else { return await actions.closeSpace() }
+            if let choice {
                 model.preferences.viewing.surroundings = choice
-                await model.stage.openBackdrop(with: actions)
+                choices += 1
+            } else {
+                Task { await actions.closeSpace() }
             }
         }
     }

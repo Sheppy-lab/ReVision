@@ -131,6 +131,22 @@ final class TourTests: XCTestCase {
         XCTAssert(window?.showsSunsetInPlayer != false, "The window should be where the viewer is looking")
     }
 
+    /// The library can have other surroundings too. Each time they open a space, in a style that has to fit.
+    @MainActor
+    func test6ChangeTheSurroundings() {
+        let app = launch()
+        XCTAssert(anything("Surroundings", in: app).waitForExistence(timeout: Self.patience))
+        let room = picture("11-1-room")
+        for (index, (choice, light)) in [("Dimmed room", 0.1...0.7), ("Stars", 0...0.1), ("Dimmed room", 0.1...0.7)].enumerated() {
+            choose(choice, in: app)
+            let view = picture("11-\(index + 2)-\(choice)", after: 6)
+            if let room, let view { XCTAssert(light.contains(view.wall / room.wall), "\(choice) should be around the library") }
+            choose("Off", in: app)
+            let after = picture("11-\(index + 2)-off", after: 6)
+            if let room, let after { XCTAssertGreaterThan(after.wall, room.wall * 0.9, "The room should be back") }
+        }
+    }
+
     // MARK: Getting around
 
     @MainActor
@@ -138,6 +154,9 @@ final class TourTests: XCTestCase {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launch()
+        // On a busy Mac it can take minutes until the app answers, and a test that looks for something before then fails.
+        let deadline = Date.now + Self.patience
+        while (try? app.snapshot()) == nil, Date.now < deadline { Thread.sleep(forTimeInterval: 1) }
         return app
     }
 
@@ -151,6 +170,15 @@ final class TourTests: XCTestCase {
     @MainActor
     private func anything(_ name: String, in app: XCUIApplication) -> XCUIElement {
         app.descendants(matching: .any)[name].firstMatch
+    }
+
+    /// Picks what's around the library.
+    @MainActor
+    private func choose(_ surroundings: String, in app: XCUIApplication) {
+        anything("Surroundings", in: app).tap()
+        let choice = app.buttons[surroundings].firstMatch
+        XCTAssert(choice.waitForExistence(timeout: Self.patience), surroundings)
+        choice.tap()
     }
 
     /// The way out of the system's player.
