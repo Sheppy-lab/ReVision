@@ -151,3 +151,12 @@ edit("App/Theater/RemoteWindow.swift", ("import SwiftUI\n", "import SwiftUI\nimp
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { Logger().notice("CAPTIONS height of the remote's content \\(Double($0), privacy: .public)") }
         .onReceive(NotificationCenter.default.publisher(for: .init("OPTIONS"))) { _ in withAnimation { isAdjusting.toggle() } }
 """))
+edit("App/Player/PlayerView.swift", ("import AVKit\n", "import AVKit\nimport MediaAccessibility\nimport os\n"), ("""        let controller = AVPlayerViewController()
+""", """        let controller = AVPlayerViewController()
+        if Playback.variant.contains("after") { MACaptionAppearanceSetDisplayType(.user, model.playback.showsCaptions ? .alwaysOn : .forcedOnly) }
+        if Playback.variant.contains("restrict") {
+            let can = controller.responds(to: Selector(("setAllowedSubtitleOptionLanguages:")))
+            Logger().notice("CAPTIONS languages can be restricted: \\(can, privacy: .public)")
+            if can { controller.setValue(["en"], forKey: "allowedSubtitleOptionLanguages") }
+        }
+"""))

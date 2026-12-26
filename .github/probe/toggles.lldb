@@ -1,0 +1,3 @@
+breakpoint set -n "-[AVSmartSubtitlesController _toggleCaptions:reason:]" -G true -C "script print('WHO toggles')" -C "register read x2 x3" -C "expression -l objc -O -- (id)[(id)$x0 _ivarDescription]" -C "bt 40"
+breakpoint list
+process continue
