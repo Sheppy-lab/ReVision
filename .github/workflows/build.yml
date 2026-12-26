@@ -32,7 +32,7 @@ jobs:
       matrix:
         runner: [macos-26, xcode-27]
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v5
       - run: brew install ffmpeg
@@ -56,7 +56,12 @@ jobs:
           -derivedDataPath build
       # Not any sooner: starting up keeps the whole Mac busy, and building next to that takes ten times as long.
       - name: Start the simulator
-        run: xcrun simctl bootstatus "$DEVICE" -b
+        run: |
+          xcrun simctl bootstatus "$DEVICE" -b
+          # In visionOS 27's simulator these crash and start over all through a UI test, which takes up half the Mac.
+          for service in managedappdistributiond dt.AutomationModeUI; do
+            xcrun simctl spawn "$DEVICE" launchctl bootout "system/com.apple.$service" || true
+          done
       - name: Test the parts
         run: >
           xcodebuild test-without-building -only-testing:ReVisionTests
@@ -72,7 +77,7 @@ jobs:
             -project ReVision.xcodeproj -scheme ReVision \
             -destination "platform=visionOS Simulator,id=$DEVICE" \
             -derivedDataPath build \
-            -test-timeouts-enabled YES -default-test-execution-time-allowance 600
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 1200
       - name: Print small copies of the screenshots
         if: always()
         run: |

@@ -8,7 +8,7 @@ import XCTest
 final class TourTests: XCTestCase {
     private static let titles = ["Sunset from the pier", "Seven hours of aurora", "Swimming through a reef", "Alone in the desert"]
     /// Simulators on borrowed Macs can be very slow, and how fast this goes isn't what's being tested.
-    private static let patience: TimeInterval = 180
+    private static let patience: TimeInterval = 300
 
     @MainActor
     func test1PairAndSave() {
@@ -51,25 +51,30 @@ final class TourTests: XCTestCase {
         XCTAssert(back(in: app).waitForExistence(timeout: Self.patience))
         pause(in: app)
         let window = picture("5-1-player", describing: app)
-        XCTAssert(window?.showsSunset != false, "The window should show the video")
-
-        // ReVision's own tab sits under the player's controls.
-        open(app.buttons["Viewing"].firstMatch, toShow: app.buttons["Watch in the theater"].firstMatch)
-        picture("5-2-viewing", describing: app)
+        XCTAssert(window?.showsSunsetInPlayer != false, "The window should show the video")
 
         // The theater is among the player's environments, and leaving it leads back to the same video.
         let theater = anything("ReVision Theater", in: app)
         open(app.switches["UIA.LinearMediaKit.PlaybackControls.environment-picker"].firstMatch, toShow: theater)
-        picture("5-3-environments", describing: app)
+        picture("5-2-environments", describing: app)
         theater.tap()
         XCTAssert(anything("Leave theater", in: app).waitForExistence(timeout: Self.patience))
-        picture("5-4-theater")
-        leaveTheater(in: app)
-        let again = picture("5-5-window", describing: app)
-        XCTAssert(again?.showsSunset != false, "The window should be back where the viewer is looking")
+        XCTAssert(picture("5-3-theater")?.showsSunset != false, "The screen should show the video")
+        leaveTheater(in: app, picture: "5-4-window")
+
+        // ReVision's own tab, under the player's controls, leads there too. The second visit has to go like the first,
+        // although the window that closed for that one lives on behind the scenes.
+        let watch = app.buttons["Watch in the theater"].firstMatch
+        open(app.buttons["Viewing"].firstMatch, toShow: watch)
+        picture("5-5-viewing", describing: app)
+        watch.tap()
+        XCTAssert(anything("Leave theater", in: app).waitForExistence(timeout: Self.patience))
+        XCTAssert(back(in: app).waitForNonExistence(timeout: Self.patience), "Only the remote should be open")
+        XCTAssert(picture("5-6-theater-again")?.showsSunset != false, "The screen should show the video again")
+        leaveTheater(in: app, picture: "5-7-window-again")
 
         open(back(in: app), toShow: card("Sunset", in: app))
-        picture("5-6-library")
+        picture("5-8-library")
     }
 
     @MainActor
@@ -96,9 +101,7 @@ final class TourTests: XCTestCase {
         }
 
         // Leaving brings the window back, still playing the same video.
-        leaveTheater(in: app)
-        let window = picture("9-window", describing: app)
-        XCTAssert(window?.showsSunset != false, "The window should be back where the viewer is looking")
+        leaveTheater(in: app, picture: "9-window")
     }
 
     @MainActor
@@ -117,11 +120,10 @@ final class TourTests: XCTestCase {
         let app = launch()
         _ = enterTheater(with: "Sunset", in: app)
         XCUIDevice.shared.press(.home)
-        picture("10-1-home")
-        app.activate()
         XCTAssert(back(in: app).waitForExistence(timeout: Self.patience), "The video should be waiting in the window")
-        XCTAssertFalse(anything("Leave theater", in: app).exists)
-        picture("10-2-window", describing: app)
+        XCTAssert(anything("Leave theater", in: app).waitForNonExistence(timeout: Self.patience), "The remote should be gone")
+        let window = picture("10-window", describing: app)
+        XCTAssert(window?.showsSunsetInPlayer != false, "The window should be where the viewer is looking")
     }
 
     // MARK: Getting around
@@ -190,11 +192,13 @@ final class TourTests: XCTestCase {
 
     /// Trades the theater for the window. While the video plays, the player's buttons may have faded, but not the video.
     @MainActor
-    private func leaveTheater(in app: XCUIApplication) {
+    private func leaveTheater(in app: XCUIApplication, picture name: String) {
         let leave = anything("Leave theater", in: app)
         leave.tap()
         XCTAssert(app.otherElements["Video"].firstMatch.waitForExistence(timeout: Self.patience))
         XCTAssert(leave.waitForNonExistence(timeout: Self.patience))
+        let window = picture(name, describing: app)
+        XCTAssert(window?.showsSunsetInPlayer != false, "The window should be back where the viewer is looking")
     }
 
     // MARK: Looking around
@@ -247,11 +251,16 @@ private struct Sight {
         return (average { $0.red }, average { $0.green }, average { $0.blue })
     }
 
-    /// Whether the demo's sunset is ahead, as bright as it was drawn: a deep blue sky over an orange horizon. Its glow
-    /// by itself is paler.
-    var showsSunset: Bool {
+    /// Whether the demo's sunset is ahead, as bright as it was drawn. Its glow by itself is paler.
+    var showsSunset: Bool { showsSunset(horizon: 200) }
+
+    /// Whether it's ahead in the system's player, which takes some light away while its controls are up.
+    var showsSunsetInPlayer: Bool { showsSunset(horizon: 175) }
+
+    /// Looks for a deep blue sky over an orange horizon at least this bright.
+    private func showsSunset(horizon: Double) -> Bool {
         let ahead = colors(columns: 20..<44, rows: 2..<26)
-        return ahead.contains { $0.blue > 75 && $0.blue > $0.red * 1.25 } && ahead.contains { $0.red > 200 && $0.red > $0.blue * 1.5 }
+        return ahead.contains { $0.blue > 75 && $0.blue > $0.red * 1.25 } && ahead.contains { $0.red > horizon && $0.red > $0.blue * 1.5 }
     }
 
     /// Whether the demo's reef is all around: bright blue water, out to the edge.

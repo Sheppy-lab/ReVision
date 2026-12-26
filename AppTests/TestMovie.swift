@@ -59,9 +59,10 @@ nonisolated enum TestMovie {
     }
 }
 
-/// Waits for something to become true, giving up after a while.
-func eventually(within limit: Duration = .seconds(30), _ condition: () -> Bool) async -> Bool {
-    let deadline = ContinuousClock.now + limit
+/// Waits for something to become true. It only gives up after a long while, because simulators on borrowed Macs can be very
+/// slow.
+func eventually(_ condition: () -> Bool) async -> Bool {
+    let deadline = ContinuousClock.now + .seconds(150)
     while !condition() {
         guard ContinuousClock.now < deadline else { return false }
         try? await Task.sleep(for: .milliseconds(50))

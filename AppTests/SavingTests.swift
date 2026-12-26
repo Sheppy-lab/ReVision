@@ -58,7 +58,7 @@ struct SavingTests {
         for layout in [VideoLayout(), VideoLayout(eyes: .sideBySide), VideoLayout(shape: .sphere360)] {
             item.layout = layout
             playback.open(item, at: 0)
-            #expect(await eventually(within: .seconds(10)) { playback.caption == "Hello from the captions" }, "\(layout), has captions: \(playback.hasCaptions)")
+            #expect(await eventually { playback.caption == "Hello from the captions" }, "\(layout), has captions: \(playback.hasCaptions)")
             playback.close()
             #expect(preferences.showsCaptions)
         }

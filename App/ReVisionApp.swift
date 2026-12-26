@@ -11,6 +11,11 @@ struct ReVisionApp: App {
                 .environment(model)
         }
         .defaultSize(width: 1280, height: 800)
+        // After the Digital Crown has closed the theater, this opens while the remote is still there. Left to itself,
+        // visionOS would put it right in front of that, just as low and just as tilted.
+        .defaultWindowPlacement { _, context in
+            WindowPlacement(context.windows.first { $0.id == SceneID.remote }.map { .above($0) })
+        }
 
         // The controls while a video fills the theater. The system puts this one within arm's reach.
         WindowGroup(id: SceneID.remote) {
