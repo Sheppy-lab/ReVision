@@ -54,6 +54,18 @@ struct StageTests {
         #expect(headset.whatIsOpen == ["remote", "theater"] && headset.isPlaying && headset.mishaps.isEmpty, "\(headset)")
     }
 
+    @Test func leavingBeforeTheTheaterIsThereWorksToo() async {
+        let headset = PretendHeadset(pace: .init(windowComes: 0.1, spaceComes: 4))
+        await headset.start()
+        headset.chooseSurroundings()
+        await headset.pass(seconds: 0.5)
+        headset.watchInTheater()
+        await headset.pass(seconds: 1)  // the remote is there already
+        headset.leave()
+        await headset.pass(seconds: 15)
+        #expect(headset.whatIsOpen == ["main"] && headset.isPlaying && headset.problems.isEmpty, "\(headset)")
+    }
+
     @Test func theTheaterUsesSurroundingsThatAreStillComing() async {
         let headset = PretendHeadset(pace: .init(spaceComes: 3))
         await headset.start()
@@ -169,7 +181,9 @@ private final class PretendHeadset: StageActions, @MainActor CustomStringConvert
         let isTheater = stage.space == .theater
         var problems: [String] = []
         if windows.isEmpty, !viewerClosedWindow { problems.append("no window") }
-        if windows.values.contains(where: { $0.kind == (isTheater ? .main : .remote) }) { problems.append("the wrong window") }
+        // Whoever closes the main window in the moment it's back is left with the remote, and can close that too.
+        let isLastOne = windows.count == 1 && viewerClosedWindow
+        if windows.values.contains(where: { $0.kind == (isTheater ? .main : .remote) }), isTheater || !isLastOne { problems.append("the wrong window") }
         if windows.isEmpty, !isTheater, isPlaying { problems.append("sound from nowhere") }
         if (space == .open) != (stage.space != .closed) { problems.append("the space is \(space)") }
         if stage.isLeaving { problems.append("still leaving") }

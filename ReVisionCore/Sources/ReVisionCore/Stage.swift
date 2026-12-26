@@ -51,8 +51,8 @@ public final class Stage {
 
     /// What's been asked for and isn't there yet.
     @ObservationIgnored private var coming: Set<Window> = []
-    /// What's been asked to close and isn't gone yet.
-    @ObservationIgnored private var going: Set<Window> = []
+    /// What's been asked to close and isn't gone yet, by how many are seeing to that.
+    @ObservationIgnored private var going: [Window: Int] = [:]
 
     @ObservationIgnored private let play: () -> Void
     @ObservationIgnored private let pause: () -> Void
@@ -145,6 +145,7 @@ public final class Stage {
         guard space == .theater else { return }
         start { await self.open(.remote, with: actions) }
         await close(.main, with: actions)
+        await open(.main, with: actions)  // only if it's needed after all, because the Digital Crown was quicker
     }
 
     /// The Digital Crown and another app's space close the theater without the remote, which is of no use by itself.
@@ -165,12 +166,15 @@ public final class Stage {
         // the window comes to where the viewer is looking.
         await close(.remote, with: actions)
         await open(.main, with: actions)
-        if isLeaving { await actions.closeSpace() }
+        for _ in 0..<40 where isLeaving {
+            await actions.closeSpace()  // more than once, because it's no use while the space is still opening
+            await sleep(.milliseconds(250))
+        }
     }
 
     /// Opens a window unless it's there or on its way, and returns once it's there.
     private func open(_ window: Window, with actions: some StageActions) async {
-        await wait(atMost: 15) { !going.contains(window) }  // one that's about to go won't do
+        await wait(atMost: 15) { going[window, default: 0] == 0 }  // one that's about to go won't do
         if !isOpen(window), isNeeded(window), coming.insert(window).inserted {
             actions.open(window)
             await wait(atMost: 20) { isOpen(window) }
@@ -182,13 +186,13 @@ public final class Stage {
 
     /// Closes a window, and returns once it's gone or needed after all.
     private func close(_ window: Window, with actions: some StageActions) async {
-        going.insert(window)
+        going[window, default: 0] += 1
         for _ in 0..<40 where isOpen(window) && !isNeeded(window) {
             actions.close(window)  // more than once, because it's no use until something else is open
             await sleep(.milliseconds(250))
         }
         await wait(atMost: 3) { !isOpen(window) }  // it may be about to go all the same
-        going.remove(window)
+        going[window, default: 1] -= 1
     }
 
     private func wait(atMost seconds: Int, until isDone: () -> Bool) async {
