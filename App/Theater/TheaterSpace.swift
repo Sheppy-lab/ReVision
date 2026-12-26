@@ -61,9 +61,9 @@ struct TheaterSpace: View {
     private var surroundingsEffect: SurroundingsEffect {
         let viewing = model.preferences.viewing
         let dimming = viewing.surroundings == .room && !model.isVideoAllAround ? viewing.dimming : 0
-        // The system wants to know how much light to leave, not how much to take away. Where there's no room to dim, it
-        // has to be told to leave everything, or it darkens the picture.
-        return .dim(intensity: Double(1 - dimming))
+        // Multiplying by white changes nothing. Where there's no room to dim, the system has to be told so, or it
+        // darkens the picture.
+        return .colorMultiply(Color(.sRGBLinear, white: Double(1 - dimming)))
     }
 
     private var nowPlaying: NowPlaying {

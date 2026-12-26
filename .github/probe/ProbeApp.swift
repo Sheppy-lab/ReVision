@@ -155,6 +155,9 @@ final class Bare {
         await shoot("03-flat-full-dim-1", root)
         effect = nil
         await shoot("04-flat-full-nil-again", root)
+        effect = .colorMultiply(Color(.sRGBLinear, white: 1))
+        await shoot("05-flat-full-times-white", root)
+        effect = nil
 
         do {
             let reef = try await PlayableAsset.make(from: file("reefdemo180"), layout: VideoLayout(eyes: .sideBySide, shape: .dome180))
@@ -163,10 +166,10 @@ final class Bare {
             isProgressive = true
             show(screen(play(reef)) { $0.desiredImmersiveViewingMode = .progressive })
             await shoot("10-180-progressive", root, after: 6)
-            effect = .dim(intensity: 1)
-            await shoot("11-180-progressive-dim-1", root)
+            effect = .colorMultiply(Color(.sRGBLinear, white: 1))
+            await shoot("11-180-progressive-times-white", root)
             show(screen(play(desert)) { $0.desiredImmersiveViewingMode = .progressive })
-            await shoot("12-360-progressive-dim-1", root)
+            await shoot("12-360-progressive-times-white", root)
         } catch {
             print("PROBE immersive failed: \(error)")
         }
