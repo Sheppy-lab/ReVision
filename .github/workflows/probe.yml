@@ -1121,11 +1121,19 @@ jobs:
         run: |
           xcodebuild test-without-building -project ReVision.xcodeproj -scheme ReVision -destination "platform=visionOS Simulator,id=$DEVICE" \
             -derivedDataPath build -only-testing:ReVisionUITests/TourTests/test1PairAndSave | grep -E "error:|Test Case"
+      - name: Turn up the sound
+        if: contains(inputs.parts, 'loud')
+        run: |
+          osascript -e 'get volume settings' || true
+          osascript -e 'set volume output volume 60' -e 'set volume without output muted' || true
+          osascript -e 'get volume settings' || true
+          xcodebuild test-without-building -project ReVision.xcodeproj -scheme ReVision -destination "platform=visionOS Simulator,id=$DEVICE" \
+            -derivedDataPath build -only-testing:ReVisionUITests/TourTests/test6TurnUpTheSound | grep -E "error:|Test Case|MENU" || true
       - name: Let the app walk around by itself
         run: |
           walk() {
             echo "$(date -u +%T) $1"
-            SIMCTL_CHILD_CAPTIONS=$1 SIMCTL_CHILD_TITLE="$2" SIMCTL_CHILD_VARIANT=$3 xcrun simctl launch --terminate-running-process "$DEVICE" com.sheppylab.ReVision
+            SIMCTL_CHILD_SOUND=${{ contains(inputs.parts, 'loud') }} SIMCTL_CHILD_CAPTIONS=$1 SIMCTL_CHILD_TITLE="$2" SIMCTL_CHILD_VARIANT=$3 xcrun simctl launch --terminate-running-process "$DEVICE" com.sheppylab.ReVision
             for _ in $(seq 140); do [ -f "screenshots/$1-done.png" ] && return; sleep 2; done
             echo "=== STUCK in $1"
             pid=$(pgrep -f "ReVision.app/ReVision" | head -1)
@@ -1136,14 +1144,14 @@ jobs:
           }
           walk plain Sunset ""
           walk tagged "Seven hours" ""
-          [ ${{ matrix.runner }} != macos-26 ] || walk restrict Sunset restrict
+          [ ${{ matrix.runner == 'macos-26' && !contains(inputs.parts, 'loud') }} != true ] || walk restrict Sunset restrict
           xcrun simctl terminate "$DEVICE" com.sheppylab.ReVision || true
       - name: Use the system player's menu
         run: |
           xcodebuild test-without-building -project ReVision.xcodeproj -scheme ReVision -destination "platform=visionOS Simulator,id=$DEVICE" \
             -derivedDataPath build -only-testing:ReVisionUITests/TourTests/test7CaptionsMenu | grep -E "error:|Test Case|MENU" || true
       - name: Why the system toggles them
-        if: matrix.runner == 'macos-26'
+        if: matrix.runner == 'macos-26' && !contains(inputs.parts, 'loud')
         run: |
           sudo DevToolsSecurity -enable || true
           pid=$(SIMCTL_CHILD_CAPTIONS=who xcrun simctl launch --wait-for-debugger --terminate-running-process "$DEVICE" com.sheppylab.ReVision | grep -oE '[0-9]+$')

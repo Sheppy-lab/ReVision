@@ -28,6 +28,18 @@ edit("App/AppModel.swift", ("import SwiftUI\n", "import MediaAccessibility\nimpo
         }
     }
 
+    /// The simulator is muted, and then the system shows captions by itself. Headsets mostly aren't.
+    private func turnUpTheSound() {
+        for name in ["MediaExperience", "Celestial"] { _ = dlopen("/System/Library/PrivateFrameworks/\\(name).framework/\\(name)", RTLD_NOW) }
+        let (shared, set) = (Selector(("sharedAVSystemController")), Selector(("setActiveCategoryVolumeTo:")))
+        guard let type = NSClassFromString("AVSystemController") as? NSObject.Type, type.responds(to: shared),
+            let controller = type.perform(shared)?.takeUnretainedValue() as? NSObject, controller.responds(to: set)
+        else { return Logger().notice("CAPTIONS sound: there's no system controller") }
+        typealias Set = @convention(c) (NSObject, Selector, Float) -> Bool
+        let hasWorked = unsafeBitCast(controller.method(for: set), to: Set.self)(controller, set, 0.6)
+        Logger().notice("CAPTIONS sound turned up: \\(hasWorked, privacy: .public)")
+    }
+
     private func tour(_ mode: String) async {
         func wait(_ seconds: Double) async { try? await Task.sleep(for: .seconds(seconds)) }
         func until(_ condition: () -> Bool) async {
@@ -51,6 +63,7 @@ edit("App/AppModel.swift", ("import SwiftUI\n", "import MediaAccessibility\nimpo
             await wait(10)
         }
         MACaptionAppearanceSetDisplayType(.user, .automatic)
+        if ProcessInfo.processInfo.environment["SOUND"] == "true" { turnUpTheSound() }
         let title = ProcessInfo.processInfo.environment["TITLE"] ?? "Sunset"
         await until { library.items.contains { $0.title.hasPrefix(title) } }
         await wait(5)

@@ -1,5 +1,29 @@
 // Temporary, added to TourTests.swift. Turns captions on and off with the system player's own menu, and with the remote.
 extension TourTests {
+    /// The simulator is muted, and then the system shows captions by itself. Headsets mostly aren't.
+    @MainActor func test6TurnUpTheSound() {
+        let app = launch()
+        _ = enterTheater(with: "Sunset", in: app)
+        app.buttons["Pause"].firstMatch.tap()
+        XCTAssert(app.buttons["Play"].firstMatch.waitForExistence(timeout: 60))
+        leaveTheater(in: app, picture: "sound-0")
+        let volume = app.sliders["Volume"].firstMatch
+        XCTAssert(volume.waitForExistence(timeout: 60))
+        print("MENU volume \(volume.value ?? "unknown")")
+        volume.adjust(toNormalizedSliderPosition: 0.6)
+        print("MENU volume \(volume.value ?? "unknown") after moving the slider")
+        picture("sound-1", after: 3)
+        if volume.value as? String == "0%" {
+            volume.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5)).tap()
+            print("MENU volume \(volume.value ?? "unknown") after tapping the slider")
+        }
+        if volume.value as? String == "0%" {
+            app.images["speaker.slash.fill"].firstMatch.tap()
+            print("MENU volume \(volume.value ?? "unknown") after tapping the loudspeaker")
+        }
+        picture("sound-2", after: 3)
+    }
+
     @MainActor func test7CaptionsMenu() {
         let app = launch()
         _ = enterTheater(with: "Sunset", in: app)
