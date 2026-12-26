@@ -6,6 +6,7 @@ struct RemoteWindow: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismissWindow) private var dismissWindow
+    @Environment(\.scenePhase) private var scenePhase
     @State private var isAdjusting = false
 
     var body: some View {
@@ -65,9 +66,8 @@ struct RemoteWindow: View {
         .frame(width: 640)
         .animation(.default, value: playback.skipped)
         .onAppear { playback.noticeCaptions() }
-        // The Digital Crown closes the theater too, but it leaves this window behind.
-        .task(id: model.space) {
-            guard model.space == .closed else { return }
+        .task(id: isLeftBehind) {
+            guard isLeftBehind else { return }
             if model.windows.count < 2 { openWindow(id: SceneID.main) }
             // An app can't close its last window, so this does nothing until the other one is there.
             while !Task.isCancelled {
@@ -76,6 +76,10 @@ struct RemoteWindow: View {
             }
         }
     }
+
+    /// Whether the theater closed without this window, which is what the Digital Crown and another app's space do. That
+    /// app hides this one, and only an app that's being looked at can open a window.
+    private var isLeftBehind: Bool { model.space == .closed && scenePhase == .active }
 }
 
 private struct Scrubber: View {
