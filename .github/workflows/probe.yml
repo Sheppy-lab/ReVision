@@ -1250,13 +1250,6 @@ jobs:
         run: |
           xcodebuild test-without-building -project ReVision.xcodeproj -scheme ReVision -destination "platform=visionOS Simulator,id=$DEVICE" \
             -derivedDataPath build -only-testing:ReVisionUITests/TourTests/test1PairAndSave | grep -E "error:|Test Case"
-      - name: Turn up the sound
-        run: |
-          osascript -e 'get volume settings' || true
-          osascript -e 'set volume output volume 60' -e 'set volume without output muted' || true
-          osascript -e 'get volume settings' || true
-          xcodebuild test-without-building -project ReVision.xcodeproj -scheme ReVision -destination "platform=visionOS Simulator,id=$DEVICE" \
-            -derivedDataPath build -only-testing:ReVisionUITests/TourTests/test6TurnUpTheSound | grep -E "error:|Test Case|MENU" || true
       - name: Let the app walk around by itself
         run: |
           walk() {

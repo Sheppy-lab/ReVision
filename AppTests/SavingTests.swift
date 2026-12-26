@@ -89,8 +89,11 @@ struct SavingTests {
             let item = try #require(library.items.first)
             playback.open(item, at: 0)
             #expect(await eventually { playback.hasCaptions && playback.time > 1 })
-            #expect(playback.showsCaptions == isForeign, "\(id)")
+            #expect(await eventually { playback.showsCaptions == isForeign }, "\(id)")
             #expect(playback.caption == (isForeign ? "Hello from the captions" : nil), "\(id)")
+            playback.showsCaptions = false
+            #expect(await eventually { !playback.showsCaptions && playback.caption == nil }, "\(id)")
+            MACaptionAppearanceSetDisplayType(.user, .automatic)
             playback.close()
             library.delete(item)
         }

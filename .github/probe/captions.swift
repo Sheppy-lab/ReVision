@@ -35,7 +35,8 @@ extension TourTests {
         XCTAssert(app.buttons["Play"].firstMatch.waitForExistence(timeout: 60))
         leaveTheater(in: app, picture: "menu-0")
 
-        choose(["On", "English"], step: "1", in: app)
+        // visionOS 26.5 says "On (Language)" while it shows them because the video is in a foreign language.
+        choose(["On", "English", "On (Language)"], step: "1", in: app)
         visitTheater(expecting: true, step: "2", in: app)
         choose(["Off"], step: "3", in: app)
         visitTheater(expecting: false, step: "4", in: app)

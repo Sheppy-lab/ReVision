@@ -77,7 +77,7 @@ final class Playback {
         NotificationCenter.default.addObserver(forName: AVPlayerItem.mediaSelectionDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.noticeCaptions() }
         }
-        captionReader.onCaption = { [weak self] in self?.caption = $0 }
+        captionReader.onCaption = { [weak self] in self?.captionChanged(to: $0) }
     }
 
     private struct Captions {
@@ -282,6 +282,12 @@ final class Playback {
         let selected = captions.flatMap { player.currentItem?.currentMediaSelection.selectedMediaOption(in: $0.group) }
         areCaptionsOn = selected.map { !$0.hasMediaCharacteristic(.containsOnlyForcedSubtitles) } ?? false
         if !areCaptionsOn { caption = nil }
+    }
+
+    private func captionChanged(to text: String?) {
+        caption = text
+        // On "Auto", visionOS can show captions without saying that any are selected.
+        if text != nil, MACaptionAppearanceGetDisplayType(.user) == .automatic { areCaptionsOn = true }
     }
 
     private func metadata(for item: SavedVideo) -> [AVMetadataItem] {
