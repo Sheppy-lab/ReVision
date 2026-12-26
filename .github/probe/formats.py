@@ -14,7 +14,7 @@ def edit(path, *swaps):
 
 edit("ReVisionCore/Sources/ReVisionCore/Stage.swift",
      ("    public private(set) var space = Space.closed\n", "    public static var hold = 2.0\n    public private(set) var space = Space.closed\n"),
-     ("            await self.sleep(.seconds(2))\n", "            await self.sleep(.seconds(self.style == .progressive ? Self.hold : 2))\n"))
+     ("        let seconds = style == .progressive ? 5 : 2  // for longer, or visionOS loses the way back to the room\n", "        let seconds = style == .progressive ? Self.hold : 2.0\n"))
 edit("App/Theater/TheaterSpace.swift", ("        .onImmersionChange(initial: true) { _, now in\n", """        .onImmersionChange(initial: true) { _, now in
             AppModel.amount = now.amount ?? -1
 """))
@@ -43,6 +43,7 @@ edit("App/AppModel.swift", ("""        Task { await watchCaptions() }
         await until { library.items.contains { $0.title.hasPrefix("Sunset") } }
         await wait(8)
         guard let item = library.items.first(where: { $0.title.hasPrefix("Sunset") }) else { return say("no video") }
+        let holds = (ProcessInfo.processInfo.environment["HOLDS"] ?? "").split(separator: " ").compactMap { Double($0) }
         for surroundings in [ViewingSettings.Surroundings.room, .void] {
             preferences.viewing.surroundings = surroundings
             let right = surroundings == .room ? 0.0 : 1
@@ -51,7 +52,7 @@ edit("App/AppModel.swift", ("""        Task { await watchCaptions() }
             await wait(4)
             await theater()
             say("\\(surroundings) at first \\(Self.amount), should be \\(right)")
-            for hold in [2.0, 3, 4, 5, 7, 2, 3, 4, 5, 7, 2, 3, 4, 5, 7] {
+            for hold in holds {
                 Stage.hold = hold
                 playback.setLayout(VideoLayout(shape: .sphere360))
                 await wait(0.5)

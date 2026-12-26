@@ -1210,7 +1210,7 @@ jobs:
           done
 
   news:
-    name: Captions left to the system, and formats (${{ matrix.runner }})
+    name: Captions left to the system (${{ matrix.runner }})
     if: contains(inputs.parts, 'news')
     env:
       DEVELOPER_DIR: ${{ matrix.runner == 'macos-15' && '/Applications/Xcode_26.3.app/Contents/Developer' || '/Applications/Xcode.app/Contents/Developer' }}
@@ -1237,7 +1237,6 @@ jobs:
           cat .github/probe/captions.swift >> UITests/TourTests.swift
           python3 .github/probe/captions.py
           python3 .github/probe/environment.py
-          python3 .github/probe/formats.py
           set -o pipefail
           xcodebuild build-for-testing -project ReVision.xcodeproj -scheme ReVision -destination "platform=visionOS Simulator,id=$DEVICE" \
             -derivedDataPath build | grep -E "error:|warning:|\*\* " | sort -u | tee build.log || { grep "error:" build.log | sed -E 's/^.*\/(App|AppTests|UITests)\//::error::\1\//'; exit 1; }
@@ -1284,13 +1283,75 @@ jobs:
           xcodebuild test-without-building -project ReVision.xcodeproj -scheme ReVision -destination "platform=visionOS Simulator,id=$DEVICE" \
             -derivedDataPath build -only-testing:'ReVisionTests/SavingTests/captionsComeOnByThemselvesForForeignLanguages()' \
             -only-testing:'ReVisionTests/SavingTests/captionsComeAlongInEveryFormat()' | grep -vE "^ *$|export|cd /" | tail -25 | cut -c1-300 || true
-      - name: Change the format back and forth
-        if: matrix.runner == 'xcode-27'
+      - name: What the app noticed
+        if: always()
         run: |
-          SIMCTL_CHILD_FORMATS=true xcrun simctl launch --terminate-running-process "$DEVICE" com.sheppylab.ReVision
-          for _ in $(seq 100); do
+          ls -la ~/Library/Logs/DiagnosticReports | tail -30
+          python3 .github/probe/crash.py ~/Library/Logs/DiagnosticReports/ReVision-*.ips ~/Library/Logs/DiagnosticReports/ReVision_*.ips || true
+          xcrun simctl spawn "$DEVICE" log show --last 90m --style compact --predicate 'process == "ReVision" AND (eventMessage BEGINSWITH "CAPTIONS" OR eventMessage BEGINSWITH "SCENE")' | cut -c1-330
+      - name: Print small copies of the screenshots
+        if: always()
+        run: |
+          shopt -s nullglob
+          for text in screenshots/*.txt; do echo "TEXT $(basename "$text" .txt)"; cat "$text"; echo; done
+          for picture in screenshots/*.png; do
+            sips --resampleHeightWidthMax 900 -s format jpeg -s formatOptions 45 "$picture" --out small.jpg > /dev/null
+            echo "PICTURE $(basename "$picture" .png)"
+            base64 -b 4000 -i small.jpg
+            echo "END PICTURE"
+          done
+
+  formats:
+    name: Changing the format (${{ matrix.runner }})
+    if: contains(inputs.parts, 'formats')
+    env:
+      DEVELOPER_DIR: ${{ matrix.runner == 'macos-15' && '/Applications/Xcode_26.3.app/Contents/Developer' || '/Applications/Xcode.app/Contents/Developer' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(inputs.runners) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v5
+      - run: brew install ffmpeg
+      - name: Get ready
+        run: |
+          python3 companion/tests/demo_videos.py demo &
+          FAKE_CATALOG=$PWD/demo/catalog.json python3 companion/tests/serve_for_tests.py 8733 > companion.log 2>&1 &
+          python3 .github/screenshots.py screenshots > /dev/null 2>&1 &
+          device=$(xcrun simctl list devices available | grep -E '^ +Apple Vision Pro' | tail -1 | grep -oE '[0-9A-F]{8}-[0-9A-F-]{27}' || true)
+          [ -n "$device" ] || device=$(xcrun simctl create 'Apple Vision Pro' 'Apple Vision Pro')
+          echo "DEVICE=$device" >> "$GITHUB_ENV"
+          xcrun simctl list runtimes
+      - name: Build
+        run: |
+          cat .github/probe/captions.swift >> UITests/TourTests.swift
+          python3 .github/probe/captions.py
+          python3 .github/probe/environment.py
+          python3 .github/probe/formats.py
+          set -o pipefail
+          xcodebuild build-for-testing -project ReVision.xcodeproj -scheme ReVision -destination "platform=visionOS Simulator,id=$DEVICE" \
+            -derivedDataPath build | grep -E "error:|warning:|\*\* " | sort -u | tee build.log || { grep "error:" build.log | sed -E 's/^.*\/(App|AppTests|UITests)\//::error::\1\//'; exit 1; }
+      - name: Start the simulator
+        run: |
+          xcrun simctl bootstatus "$DEVICE" -b | tail -1
+          for service in managedappdistributiond dt.AutomationModeUI; do
+            xcrun simctl spawn "$DEVICE" launchctl bootout "system/com.apple.$service" || true
+          done
+      - name: Save the videos
+        run: |
+          xcodebuild test-without-building -project ReVision.xcodeproj -scheme ReVision -destination "platform=visionOS Simulator,id=$DEVICE" \
+            -derivedDataPath build -only-testing:ReVisionUITests/TourTests/test1PairAndSave | grep -E "error:|Test Case"
+      - name: Change the format back and forth
+        env:
+          SIMCTL_CHILD_FORMATS: true
+          SIMCTL_CHILD_HOLDS: ${{ matrix.runner == 'xcode-27' && '2 3 4 5 7 2 3 4 5 7 2 3 4 5 7' || '2 5 10 2 5 10' }}
+        run: |
+          xcrun simctl launch --terminate-running-process "$DEVICE" com.sheppylab.ReVision
+          for _ in $(seq 240); do
             sleep 10
-            xcrun simctl spawn "$DEVICE" log show --last 20s --style compact --predicate 'process == "ReVision" AND eventMessage BEGINSWITH "SCENE FORMATS done"' | grep -q "FORMATS done" && break
+            xcrun simctl spawn "$DEVICE" log show --last 25s --style compact --predicate 'process == "ReVision" AND eventMessage BEGINSWITH "SCENE FORMATS done"' | grep -q "FORMATS done" && break
           done
           xcrun simctl terminate "$DEVICE" com.sheppylab.ReVision || true
       - name: What the app noticed
@@ -1298,7 +1359,7 @@ jobs:
         run: |
           ls -la ~/Library/Logs/DiagnosticReports | tail -30
           python3 .github/probe/crash.py ~/Library/Logs/DiagnosticReports/ReVision-*.ips ~/Library/Logs/DiagnosticReports/ReVision_*.ips || true
-          xcrun simctl spawn "$DEVICE" log show --last 90m --style compact --predicate 'process == "ReVision" AND eventMessage (eventMessage BEGINSWITH "CAPTIONS" OR eventMessage BEGINSWITH "SCENE")' | cut -c1-330
+          xcrun simctl spawn "$DEVICE" log show --last 90m --style compact --predicate 'process == "ReVision" AND (eventMessage BEGINSWITH "CAPTIONS" OR eventMessage BEGINSWITH "SCENE")' | cut -c1-330
       - name: Print small copies of the screenshots
         if: always()
         run: |
