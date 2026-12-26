@@ -81,16 +81,17 @@ struct Control: View {
 
     private func pause(_ milliseconds: Int) async { try? await Task.sleep(for: .milliseconds(milliseconds)) }
 
-    /// after N: the style changes N ms after the space has opened. twice N: it changes back N ms later. closing N: the space
+    /// late N: the style changes N ms after asking for the space. after N: N ms after the space has opened. twice N: it changes back N ms later. closing N: the space
     /// closes N ms after a change. again N: it opens again in another style, N ms after it has closed.
     private static let cases: [(way: String, before: Look, after: Look, delay: Int)] = {
         var all: [(way: String, before: Look, after: Look, delay: Int)] = []
+        for delay in [0, 100, 300] { all += [("late", .mixed, .full, delay), ("late", .full, .mixed, delay)] }
         for delay in [1000, 300, 100, 0] { all.append(("after", .mixed, .full, delay)) }
         for delay in [1000, 100, 0] { all += [("after", .full, .mixed, delay), ("after", .mixed, .progressive, delay)] }
-        for delay in [2000, 1200, 800, 500, 300, 100] { all += [("twice", .mixed, .full, delay), ("twice", .full, .mixed, delay)] }
-        for delay in [1200, 500, 100] { all += [("twice", .mixed, .progressive, delay), ("twice", .progressive, .mixed, delay)] }
         for delay in [1000, 300, 100, 0] { all += [("closing", .mixed, .full, delay), ("closing", .full, .mixed, delay)] }
         for delay in [500, 0] { all += [("again", .mixed, .full, delay), ("again", .full, .mixed, delay)] }
+        for delay in [2000, 1200, 800, 500, 300, 100] { all += [("twice", .mixed, .full, delay), ("twice", .full, .mixed, delay)] }
+        for delay in [1200, 500, 100] { all += [("twice", .mixed, .progressive, delay), ("twice", .progressive, .mixed, delay)] }
         return all
     }()
 
@@ -122,9 +123,21 @@ struct Control: View {
 
     private func visit(_ way: String, _ before: Look, _ after: Look, _ delay: Int, name: String) async {
         var result = ""
-        await open(as: before)
-        if way != "after" { await pause(3000) }
+        if way == "late" {
+            probe.look = before
+            await pause(100)
+            let opening = Task { _ = await openSpace(id: "space") }
+            if delay > 0 { await pause(delay) }
+            probe.look = after
+            await opening.value
+            Probe.log("    open")
+        } else {
+            await open(as: before)
+        }
+        if way != "after", way != "late" { await pause(3000) }
         switch way {
+        case "late":
+            break
         case "after":
             if delay > 0 { await pause(delay) }
             probe.look = after
@@ -135,8 +148,10 @@ struct Control: View {
         case "closing":
             probe.look = after
             if delay > 0 { await pause(delay) }
-            result = await close() + ", then "
-            await pause(1000)
+            result = await close()
+            await pause(2000)
+            Probe.log("CLOSED \(name): \(await sight(name + "-first-closed"))")
+            result += ", then "
             await open(as: before)
         default:
             result = await close() + ", then "
@@ -144,14 +159,27 @@ struct Control: View {
             await open(as: after)
         }
         await pause(3000)
-        let wanted = way == "after" || way == "again" ? after : before
+        let wanted = ["late", "after", "again"].contains(way) ? after : before
         let seen = await sight(name)
         Watchdog.stillHere()
         result += "should be \(wanted): \(seen)"
         Probe.log("    " + result)
         result += "; " + (await close())
+        await pause(2000)
+        // Is the room back? If not, does another visit help?
+        var room = await sight(name + "-closed")
+        Probe.log("CLOSED \(name): \(room)")
+        for _ in 0..<2 where room.contains("picture 00000000") {
+            Watchdog.stillHere()
+            await open(as: .mixed)
+            await pause(3000)
+            _ = await close()
+            await pause(2000)
+            room = await sight(name + "-closed-again")
+            Probe.log("CLOSED AGAIN \(name): \(room)")
+        }
+        Watchdog.stillHere()
         Probe.log("RESULT \(way) \(delay): \(before) to \(after): \(result)")
-        await pause(1500)
     }
 
     /// What the Mac sees, as three rows of eight fields from 0 for black to 9 for white, and what visionOS says about the scene.

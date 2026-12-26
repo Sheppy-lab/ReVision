@@ -602,7 +602,7 @@ jobs:
       fail-fast: false
       matrix:
         runner: ${{ fromJSON(inputs.runners) }}
-        way: [old, new]
+        way: [new]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     steps:
@@ -623,7 +623,7 @@ jobs:
         env:
           TEST_RUNNER_EXPECTS_PICTURES: 1
         run: |
-          xcodebuild test-without-building -only-testing:ReVisionUITests/TourTests/test6ChangeTheSurroundings -retry-tests-on-failure -test-iterations 2 \
+          xcodebuild test-without-building -only-testing:ReVisionUITests/TourTests/test6ChangeTheSurroundings -run-tests-until-failure -test-iterations 3 \
             -project ReVision.xcodeproj -scheme ReVision -destination "platform=visionOS Simulator,id=$DEVICE" -derivedDataPath build > test.log 2>&1 || true
           grep -E "error:|Test Case" test.log
       - name: Print small copies of the screenshots
