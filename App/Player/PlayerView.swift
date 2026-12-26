@@ -1,4 +1,5 @@
 import AVKit
+import MediaAccessibility
 import ReVisionCore
 import SwiftUI
 
@@ -73,7 +74,10 @@ private struct SystemPlayer: UIViewControllerRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(model: model) }
 
     func makeUIViewController(context: Context) -> AVPlayerViewController {
+        // Making one of these turns the headset's setting for captions from "off" to "automatic", and then some come on by themselves.
+        let captionSetting = MACaptionAppearanceGetDisplayType(.user)
         let controller = AVPlayerViewController()
+        MACaptionAppearanceSetDisplayType(.user, captionSetting)
         controller.player = model.playback.player
         controller.speeds = Playback.speeds.map { AVPlaybackSpeed(rate: $0, localizedName: "\($0.formatted())×") }
         controller.delegate = context.coordinator

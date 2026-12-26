@@ -1,4 +1,5 @@
 import Foundation
+import MediaAccessibility
 import ReVisionCore
 import Testing
 
@@ -59,14 +60,23 @@ struct SavingTests {
         #expect(await hasArrived(), "\(downloads.downloads)")
         var item = try #require(library.items.first)
         let playback = Playback(library: library, preferences: preferences)
+        let setting = MACaptionAppearanceGetDisplayType(.user)
+        defer { MACaptionAppearanceSetDisplayType(.user, setting) }
         playback.showsCaptions = true
         for layout in [VideoLayout(), VideoLayout(eyes: .sideBySide), VideoLayout(shape: .sphere360)] {
             item.layout = layout
             playback.open(item, at: 0)
             #expect(await eventually { playback.caption == "Hello from the captions" }, "\(layout), has captions: \(playback.hasCaptions)")
+            #expect(playback.showsCaptions)
             playback.close()
-            #expect(preferences.showsCaptions)
         }
+        playback.open(item, at: 0)
+        #expect(await eventually { playback.hasCaptions && playback.time > 0.5 })
+        playback.showsCaptions = false
+        #expect(playback.caption == nil)
+        playback.noticeChoices()
+        #expect(!playback.showsCaptions)
+        playback.close()
     }
 
     @Test func cancellingStopsTheMacToo() async throws {

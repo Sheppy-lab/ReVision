@@ -61,7 +61,7 @@ final class TourTests: XCTestCase {
         // the theater's remote is always there for that.
         app = launch()
         _ = enterTheater(with: "Sunset", in: app)
-        expectCaptions(on: false, in: app).tap()
+        turnCaptions(on: true, in: app)
         app.buttons["Pause"].firstMatch.tap()
         XCTAssert(app.buttons["Play"].firstMatch.waitForExistence(timeout: Self.patience))
         leaveTheater(in: app, picture: "5-2-paused")
@@ -74,7 +74,8 @@ final class TourTests: XCTestCase {
         theater.tap()
         XCTAssert(anything("Leave theater", in: app).waitForExistence(timeout: Self.patience))
         see("5-4-theater", "The screen should show the video") { $0.showsSunset }
-        expectCaptions(on: true, in: app).tap()
+        expectCaptions(on: true, in: app)
+        turnCaptions(on: false, in: app)
         leaveTheater(in: app, picture: "5-5-window")
 
         // ReVision's own tab, under the player's controls, leads there too. The second visit has to go like the first,
@@ -236,13 +237,28 @@ final class TourTests: XCTestCase {
         return options
     }
 
-    /// Makes sure that captions are as they were left, and returns the remote's switch for them.
-    @MainActor @discardableResult
-    private func expectCaptions(on isOn: Bool, in app: XCUIApplication) -> XCUIElement {
+    /// The remote's switch for captions, once the video has loaded and turns out to have some.
+    @MainActor
+    private func captionSwitch(in app: XCUIApplication) -> XCUIElement {
         let captions = anything("Captions", in: app)
         XCTAssert(captions.wait(for: \.isEnabled, toEqual: true, timeout: Self.patience), "The video should have captions")
-        XCTAssertEqual(captions.value as? String, isOn ? "1" : "0", "Nobody has turned captions \(isOn ? "off" : "on")")
         return captions
+    }
+
+    /// Turns captions on or off with the remote. Until then the headset's own setting counts, and "automatic" can mean either.
+    @MainActor
+    private func turnCaptions(on isOn: Bool, in app: XCUIApplication) {
+        let (captions, wanted) = (captionSwitch(in: app), isOn ? "1" : "0")
+        guard captions.value as? String != wanted else { return }
+        captions.tap()
+        let deadline = Date.now + Self.patience
+        while captions.value as? String != wanted, Date.now < deadline { Thread.sleep(forTimeInterval: 1) }
+    }
+
+    /// Makes sure that captions are as they were left.
+    @MainActor
+    private func expectCaptions(on isOn: Bool, in app: XCUIApplication) {
+        XCTAssertEqual(captionSwitch(in: app).value as? String, isOn ? "1" : "0", "Nobody has turned captions \(isOn ? "off" : "on")")
     }
 
     /// Closes the theater without asking the app. Whoever comes back later needs a window.

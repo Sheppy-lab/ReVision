@@ -1,4 +1,5 @@
 import AVFoundation
+import MediaAccessibility
 import ReVisionCore
 import UIKit
 
@@ -34,14 +35,16 @@ final class Playback {
         }
     }
     var hasCaptions: Bool { captions != nil }
-    /// Carries over from one video to the next.
+    /// Goes by the headset's own setting, like the system's player, and so carries over to other videos and other apps.
     var showsCaptions: Bool {
-        get { preferences.showsCaptions }
+        get { areCaptionsOn }
         set {
-            preferences.showsCaptions = newValue
+            MACaptionAppearanceSetDisplayType(.user, newValue ? .alwaysOn : .forcedOnly)
+            areCaptionsOn = newValue
             selectCaptions()
         }
     }
+    private var areCaptionsOn = false
 
     @ObservationIgnored private let library: Library
     @ObservationIgnored private let preferences: Preferences
@@ -60,8 +63,6 @@ final class Playback {
     init(library: Library, preferences: Preferences) {
         self.library = library
         self.preferences = preferences
-        // Otherwise the system goes by rules of its own whenever a video comes to the window, and turns captions on or off there.
-        player.appliesMediaSelectionCriteriaAutomatically = false
         // The player outlives every window, so nothing here needs to be undone.
         player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 4), queue: .main) { [weak self] time in
             MainActor.assumeIsolated { self?.tick(time.seconds) }
@@ -109,6 +110,7 @@ final class Playback {
         lastSaved = time
         plan = SkipPlan(segments: item.skipSegments, skipping: preferences.skipping)
         (turns, isSpatial) = (0, false)
+        areCaptionsOn = MACaptionAppearanceGetDisplayType(.user) == .alwaysOn
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         try? AVAudioSession.sharedInstance().setActive(true)
         (isLoading, playsOnceLoaded) = (true, true)
@@ -185,9 +187,7 @@ final class Playback {
         if player.defaultRate != speed { speed = player.defaultRate }
         guard let captions, let current = player.currentItem else { return }
         let selected = current.currentMediaSelection.selectedMediaOption(in: captions.group)
-        let areOn = selected.map { !$0.hasMediaCharacteristic(.containsOnlyForcedSubtitles) } ?? false
-        // Until the viewer chooses something else, ReVision goes by the system's settings.
-        if preferences.showsCaptions != areOn { preferences.showsCaptions = areOn }
+        areCaptionsOn = selected.map { !$0.hasMediaCharacteristic(.containsOnlyForcedSubtitles) } ?? false
     }
 
     func saveProgress() {
