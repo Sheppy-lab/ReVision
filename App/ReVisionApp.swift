@@ -44,7 +44,8 @@ extension Stage.Style {
         switch self {
         case .mixed: .mixed
         case .full: .full
-        case .progressive: .fromAllAround
+        // On visionOS 26, a space that opens after a progressive one is progressive as well, and the room stays black.
+        case .progressive: if #available(visionOS 27, *) { .fromAllAround } else { .full }
         }
     }
 }
