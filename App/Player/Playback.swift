@@ -18,6 +18,10 @@ final class Playback {
     private var captions: Captions?
     /// The caption on screen, for the curved theater screen, which can't draw its own.
     private(set) var caption: String?
+    /// How many quarter turns clockwise put the frames upright. Phones store some videos on their side or upside down.
+    private(set) var turns = 0
+    /// Whether it's a spatial video, whose second picture only the system can get at.
+    private var isSpatial = false
 
     /// Counts how often playback has moved to another place, for whoever keeps their own clock.
     private(set) var jumps = 0
@@ -86,6 +90,11 @@ final class Playback {
         max(item?.width ?? 0, item?.height ?? 0) <= 4096
     }
 
+    /// Only the system can show 3D, and its screen is always flat. Bending an upright picture gains nothing.
+    var canCurve: Bool {
+        layout == VideoLayout() && !isSpatial && aspectRatio > 1
+    }
+
     var chapter: Chapter? {
         item?.chapters.last { $0.start <= time }
     }
@@ -96,6 +105,7 @@ final class Playback {
         duration = item.duration ?? 0
         lastSaved = time
         plan = SkipPlan(segments: item.skipSegments, skipping: preferences.skipping)
+        (turns, isSpatial) = (0, false)
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         try? AVAudioSession.sharedInstance().setActive(true)
         (isLoading, playsOnceLoaded) = (true, true)
@@ -179,8 +189,11 @@ final class Playback {
             let asset = try await PlayableAsset.make(from: library.mediaURL(for: item), layout: item.layout)
             let length = try await asset.load(.duration).seconds
             let captions = await findCaptions(in: asset)
-            guard self.item?.id == item.id, self.item?.layout == item.layout else { return }  // something else was opened meanwhile
+            let picture = try await asset.loadTracks(withMediaType: .video).first?.load(.preferredTransform, .mediaCharacteristics)
+            guard isCurrent(item) else { return }
             if length.isFinite, length > 0 { duration = length }
+            turns = picture.map { quarterTurns(in: $0.0) } ?? 0
+            isSpatial = picture?.1.contains(.containsStereoMultiviewVideo) ?? false
             let playerItem = AVPlayerItem(asset: asset)
             playerItem.externalMetadata = metadata(for: item)
             playerItem.add(captionReader.output)
@@ -199,9 +212,15 @@ final class Playback {
             isLoading = false
             if playsOnceLoaded { player.play() }
         } catch {
+            guard isCurrent(item) else { return }
             isLoading = false
             problem = error.localizedDescription
         }
+    }
+
+    /// Whether nothing else was opened, and nothing corrected, while this was loading.
+    private func isCurrent(_ item: SavedVideo) -> Bool {
+        self.item?.id == item.id && self.item?.layout == item.layout
     }
 
     private func statusChanged() {
@@ -256,6 +275,11 @@ final class Playback {
         }
         return entries
     }
+}
+
+/// How far a track's transform turns the picture clockwise, in quarters.
+nonisolated func quarterTurns(in transform: CGAffineTransform) -> Int {
+    (Int((atan2(transform.b, transform.a) / (.pi / 2)).rounded()) + 4) % 4
 }
 
 /// Listens to the caption track and passes on its text.

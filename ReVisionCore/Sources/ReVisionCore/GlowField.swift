@@ -27,19 +27,28 @@ public struct GlowField: Sendable {
     ///
     /// - Parameters:
     ///   - frame: BGRA pixels, top row first.
+    ///   - turns: How many quarter turns clockwise it takes to put the frame upright.
     ///   - elapsed: Seconds since the last frame. Colours take about a quarter of a second to
     ///     follow the picture, so cuts don't flash.
     public mutating func update(
-        frame: UnsafeRawBufferPointer, width: Int, height: Int, bytesPerRow: Int, elapsed: Double
+        frame: UnsafeRawBufferPointer, width: Int, height: Int, bytesPerRow: Int, turns: Int = 0, elapsed: Double
     ) -> [UInt8] {
+        let (across, down) = turns.isMultiple(of: 2) ? (width, height) : (height, width)
         // sums[y][x] holds the total of every pixel above and to the left, which makes averaging any
         // rectangle four lookups instead of a loop.
-        let stride = width + 1
-        var sums = [SIMD3<Float>](repeating: .zero, count: stride * (height + 1))
-        for y in 0..<height {
+        let stride = across + 1
+        var sums = [SIMD3<Float>](repeating: .zero, count: stride * (down + 1))
+        for y in 0..<down {
             var row = SIMD3<Float>.zero
-            for x in 0..<width {
-                let pixel = y * bytesPerRow + x * 4
+            for x in 0..<across {
+                let (column, line) =
+                    switch turns {
+                    case 1: (y, height - 1 - x)
+                    case 2: (width - 1 - x, height - 1 - y)
+                    case 3: (width - 1 - y, x)
+                    default: (x, y)
+                    }
+                let pixel = line * bytesPerRow + column * 4
                 row += SIMD3(Float(frame[pixel + 2]), Float(frame[pixel + 1]), Float(frame[pixel]))
                 sums[(y + 1) * stride + x + 1] = sums[y * stride + x + 1] + row
             }
@@ -49,8 +58,8 @@ public struct GlowField: Sendable {
         var pixels = [UInt8](repeating: 0, count: Self.columns * Self.rows * 4)
         for index in 0..<Self.columns * Self.rows {
             let place = Self.place(index)
-            let (left, right) = Self.span(around: place.x, count: width)
-            let (top, bottom) = Self.span(around: place.y, count: height)
+            let (left, right) = Self.span(around: place.x, count: across)
+            let (top, bottom) = Self.span(around: place.y, count: down)
             let total =
                 sums[bottom * stride + right] - sums[top * stride + right]
                 - sums[bottom * stride + left] + sums[top * stride + left]

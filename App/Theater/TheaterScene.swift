@@ -69,9 +69,7 @@ final class TheaterScene {
             return
         }
 
-        // Bending an upright picture gains nothing, and the system knows how to turn the ones phones store sideways.
-        let isCurved = new.layout == VideoLayout() && new.aspectRatio > 1 && new.viewing.curveRadius != nil
-        let wanted: Surface = isCurved ? .curved : .system(new.layout)
+        let wanted: Surface = new.viewing.curveRadius == nil ? .system(new.layout) : .curved
         if wanted != surface {
             removeScreen()
             surface = wanted
@@ -214,12 +212,12 @@ final class TheaterScene {
             }
             guard let frame = frames.nextFrame(of: playback.player) else { continue }
             let now = CACurrentMediaTime()
-            drawGlow(from: frame, elapsed: now - last)
+            drawGlow(from: frame, turns: playback.turns, elapsed: now - last)
             last = now
         }
     }
 
-    private func drawGlow(from frame: CVPixelBuffer, elapsed: Double) {
+    private func drawGlow(from frame: CVPixelBuffer, turns: Int, elapsed: Double) {
         CVPixelBufferLockBaseAddress(frame, .readOnly)
         defer { CVPixelBufferUnlockBaseAddress(frame, .readOnly) }
         guard let start = CVPixelBufferGetBaseAddress(frame) else { return }
@@ -230,7 +228,7 @@ final class TheaterScene {
         let rowLength = CVPixelBufferGetBytesPerRow(frame)
         let pixels = glowField.update(
             frame: UnsafeRawBufferPointer(start: start, count: rowLength * height), width: width, height: height,
-            bytesPerRow: rowLength, elapsed: elapsed)
+            bytesPerRow: rowLength, turns: turns, elapsed: elapsed)
 
         guard let provider = CGDataProvider(data: Data(pixels) as CFData),
             let image = CGImage(

@@ -68,6 +68,17 @@ struct PlaybackTests {
         #expect(try #require(library.items.first).resumeTime > 40)
     }
 
+    @Test func onlyOrdinaryVideosCanBeBent() async throws {
+        _ = try await open(seconds: 2)
+        #expect(playback.canCurve)
+        playback.setLayout(VideoLayout(eyes: .sideBySide))
+        #expect(!playback.canCurve)
+        playback.close()
+        playback.open(SavedVideo(title: "Upright", width: 1080, height: 1920), at: 0)
+        #expect(!playback.canCurve)
+        playback.close()
+    }
+
     @Test func aDamagedFileSaysSo() async throws {
         let file = URL.temporaryDirectory.appending(path: "\(UUID()).mp4")
         try Data("this is no video".utf8).write(to: file)

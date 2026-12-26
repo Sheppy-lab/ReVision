@@ -4,7 +4,7 @@ import Testing
 
 struct GlowFieldTests {
     /// A frame that's red on the left half and blue on the right.
-    private func render(_ field: inout GlowField, elapsed: Double) -> [UInt8] {
+    private func render(_ field: inout GlowField, turns: Int = 0, elapsed: Double) -> [UInt8] {
         let (width, height) = (32, 18)
         var frame = [UInt8]()
         for _ in 0..<height {
@@ -12,7 +12,7 @@ struct GlowFieldTests {
             frame += [9, 9, 9, 9]  // padding at the end of each row, which must be ignored
         }
         return frame.withUnsafeBytes {
-            field.update(frame: $0, width: width, height: height, bytesPerRow: width * 4 + 4, elapsed: elapsed)
+            field.update(frame: $0, width: width, height: height, bytesPerRow: width * 4 + 4, turns: turns, elapsed: elapsed)
         }
     }
 
@@ -28,6 +28,17 @@ struct GlowFieldTests {
         let right = pixel(image, GlowField.columns - 9, GlowField.rows / 2)
         #expect(left[0] > 60 && left[2] == 0, "left is red: \(left)")
         #expect(right[2] > 60 && right[0] == 0, "right is blue: \(right)")
+    }
+
+    @Test(arguments: [0, 1, 2, 3]) func followsVideosThatAreStoredTurned(turns: Int) {
+        var field = GlowField()
+        let image = render(&field, turns: turns, elapsed: 10)
+        let (middle, center) = (GlowField.columns / 2, GlowField.rows / 2)
+        // Where the frame's red left side ends up: turning it clockwise takes it to the top, then the right, then the bottom.
+        let sides = [pixel(image, 8, center), pixel(image, middle, 6), pixel(image, GlowField.columns - 9, center), pixel(image, middle, GlowField.rows - 7)]
+        let (red, blue) = (sides[turns], sides[(turns + 2) % 4])
+        #expect(red[0] > 30 && red[2] == 0, "\(red)")
+        #expect(blue[2] > 30 && blue[0] == 0, "\(blue)")
     }
 
     @Test func fadesOutTowardsItsEdges() {

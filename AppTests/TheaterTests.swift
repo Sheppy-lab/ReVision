@@ -19,9 +19,9 @@ struct TheaterTests {
     }
 
     /// Plays a minute of red over blue, which swap places after half of it.
-    private func play(_ layout: VideoLayout = VideoLayout(), isHDR: Bool = false) async throws {
+    private func play(_ layout: VideoLayout = VideoLayout(), turned: Bool = false, isHDR: Bool = false) async throws {
         let movie = try await TestMovie.make(
-            width: 320, height: 180, seconds: 60, sideBySide: layout.eyes == .sideBySide, isHDR: isHDR, swapsAfter: 30)
+            width: 320, height: 180, seconds: 60, turned: turned, sideBySide: layout.eyes == .sideBySide, isHDR: isHDR, swapsAfter: 30)
         var item = SavedVideo(title: "Test", duration: 60, width: 320, height: 180)
         item.layout = layout
         try library.add(item, movingMediaFrom: movie, thumbnail: nil)
@@ -59,15 +59,13 @@ struct TheaterTests {
     }
 
     @Test func anUprightVideoFitsTheSameSeat() throws {
-        arrange(ViewingSettings(width: 6, curve: 1), aspectRatio: 9 / 16)
+        arrange(ViewingSettings(width: 6), aspectRatio: 9 / 16)
         #expect(abs(try #require(systemScreen).scale.y - 6 * 9 / 16) < 0.01)  // the system draws it a metre tall
-        #expect(curvedScreen == nil)
     }
 
-    @Test func threeDStaysOnTheSystemsScreenEvenWhenCurved() throws {
-        arrange(ViewingSettings(curve: 1), layout: VideoLayout(eyes: .sideBySide))
+    @Test func threeDGetsAPictureForEachEye() throws {
+        arrange(ViewingSettings(), layout: VideoLayout(eyes: .sideBySide))
         #expect(try #require(systemScreen?.components[VideoPlayerComponent.self]).desiredViewingMode == .stereo)
-        #expect(curvedScreen == nil)
     }
 
     @Test func immersiveVideoSurroundsTheViewer() throws {
@@ -124,6 +122,17 @@ struct TheaterTests {
         let both = try #require(frame)
         #expect(isRed(both, x: 2, y: 9) && isRed(both, x: 13, y: 9))
         #expect(!isRed(both, x: 18, y: 9) && !isRed(both, x: 29, y: 9))
+        playback.close()
+    }
+
+    /// Frames arrive the way they're stored, so the glow has to know which way up they go.
+    @Test func aVideoStoredOnItsSideSaysHowToTurnIt() async throws {
+        try await play(turned: true)
+        #expect(playback.turns == 1)
+        let frames = FrameReader()
+        var frame: CVPixelBuffer?
+        #expect(await eventually { frame = frames.nextFrame(of: playback.player); return frame != nil })
+        #expect(isRed(try #require(frame), x: 16, y: 1) && !isRed(try #require(frame), x: 16, y: 16))
         playback.close()
     }
 

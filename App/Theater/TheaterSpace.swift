@@ -53,6 +53,7 @@ struct TheaterSpace: View {
         let playback = model.playback
         var viewing = model.preferences.viewing
         if !playback.canGlow { viewing.glow = 0 }
+        if !playback.canCurve { viewing.curve = 0 }
         return TheaterScene.Arrangement(
             viewing: viewing, layout: playback.layout, aspectRatio: Float(playback.aspectRatio),
             showsScreen: model.space == .theater && playback.item != nil)
