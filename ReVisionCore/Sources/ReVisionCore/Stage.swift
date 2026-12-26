@@ -15,9 +15,9 @@ public protocol StageActions {
 /// Keeps track of what's open, and has the main window and the big screen with its remote take each other's place.
 ///
 /// Whatever is asked of visionOS takes a while, up to seconds, and some of it is ignored. Until then anything can happen: people
-/// tap again, open the app from the Home View, or press the Digital Crown, which closes the space without asking. So nothing
-/// that's on its way is asked for again, closing is asked for until it has worked, and every step first looks at whether it's
-/// still needed.
+/// tap again, open the app from the Home View, or press the Digital Crown, which closes the space without asking. So a window
+/// is only asked for again when it's long overdue, closing is asked for until it has worked, and every step first looks at
+/// whether it's still needed.
 @MainActor @Observable
 public final class Stage {
     public enum Window: String, Sendable {
@@ -70,7 +70,8 @@ public final class Stage {
     }
 
     public var hasWindows: Bool { !windows.isEmpty }
-    public var hasRemote: Bool { isOpen(.remote) }
+    /// Whether the remote is there, and isn't about to go.
+    public var hasRemote: Bool { isOpen(.remote) && going[.remote, default: 0] == 0 }
 
     private func isOpen(_ window: Window) -> Bool { windows.values.contains(window) }
 
@@ -124,6 +125,11 @@ public final class Stage {
         guard space == .closed else { return }
         space = .backdrop  // already, so that the theater doesn't open a second space if it's asked for in the meantime
         if await !actions.openSpace() { failedToOpenSpace() }
+    }
+
+    /// Takes the surroundings away, unless the theater has them by now.
+    public func closeBackdrop(with actions: some StageActions) async {
+        await closeSpace(with: actions) { space == .backdrop }
     }
 
     /// Takes the surroundings away if nothing is in front of them any more. They'd leave the viewer stranded.
@@ -191,13 +197,15 @@ public final class Stage {
         }
     }
 
-    /// Opens a window unless it's there or on its way, and returns once it's there.
+    /// Opens a window unless it's there or on its way, and returns once it's there or won't come.
     private func open(_ window: Window, with actions: some StageActions) async {
         await wait(atMost: 15) { going[window, default: 0] == 0 }  // one that's about to go won't do
-        await wait(atMost: 20) { isOpen(window) || !coming.contains(window) }  // someone may have asked already, but in vain
-        guard !isOpen(window), isNeeded(window), coming.insert(window).inserted else { return }
-        actions.open(window)
-        await wait(atMost: 20) { isOpen(window) }
+        await wait(atMost: 25) { isOpen(window) || !coming.contains(window) }  // someone may have asked already, but in vain
+        guard coming.insert(window).inserted else { return }
+        for _ in 0..<3 where !isOpen(window) && isNeeded(window) {
+            actions.open(window)
+            await wait(atMost: 7) { isOpen(window) }
+        }
         coming.remove(window)
     }
 
@@ -209,7 +217,7 @@ public final class Stage {
             actions.close(window)  // more than once, because it's no use until something else is open
             await sleep(.milliseconds(250))
         }
-        await wait(atMost: 3) { !isOpen(window) }  // it may be about to go all the same
+        await wait(atMost: 10) { !isOpen(window) }  // it may be about to go all the same
         going[window, default: 1] -= 1
     }
 

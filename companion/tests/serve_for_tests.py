@@ -4,8 +4,8 @@
     python3 serve_for_tests.py [port] [name]
 
 The pairing code is always 123456. Prints "listening on <port>" once it's ready. On a Mac it announces
-itself as "Test Mac", the way the real one does. Nobody else can reach it, unless it's told what this Mac
-is called on the network, such as my-mac.local.
+itself as "Test Mac", the way the real one does. Without a name nobody else can reach it. With the one that
+this Mac has on the network, such as my-mac.local, a headset could, and the simulator goes the same way.
 """
 
 import signal

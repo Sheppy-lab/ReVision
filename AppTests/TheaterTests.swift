@@ -43,6 +43,11 @@ struct TheaterTests {
         scene.root.first { $0.components[ModelComponent.self]?.materials.first is VideoMaterial }
     }
 
+    /// What dims the room. It's all around the viewer's eyes.
+    private var shade: Entity? {
+        scene.root.first { $0.components[ModelSortGroupComponent.self]?.order == -1 }
+    }
+
     @Test func aFlatScreenIsTheSystemsOwn() throws {
         arrange(ViewingSettings(curve: 0))
         let component = try #require(systemScreen?.components[VideoPlayerComponent.self])
@@ -69,13 +74,13 @@ struct TheaterTests {
         #expect(shapes[7].max.z < 0.15 && shapes[8].max.z < 0.15)
     }
 
-    @Test(arguments: [ViewingSettings(width: 13, distance: 8, curve: 0.6), ViewingSettings(width: 20, distance: 4, curve: 1)])
-    func captionsStayAboveTheRemote(viewing: ViewingSettings) throws {
-        arrange(viewing)
+    @Test(arguments: [(13, 8, 8), (13, 8, 0), (13, 8, -10), (20, 4, 0), (20, 4, -20)])
+    func captionsStayAboveTheRemote(width: Float, distance: Float, elevation: Float) throws {
+        arrange(ViewingSettings(width: width, distance: distance, elevation: elevation, curve: 0.6))
         let caption = try #require(scene.root.first { $0.components.has(ViewAttachmentComponent.self) }).position(relativeTo: nil)
-        let screen = try #require(curvedScreen).position(relativeTo: nil)
-        let degreesDown = atan2(screen.y - caption.y, -caption.z) * 180 / .pi
-        #expect(degreesDown > 15 && degreesDown < 23, "The remote starts at about 23°, not \(degreesDown)°")
+        let eyes = try #require(shade).position(relativeTo: nil)
+        let degreesDown = atan2(eyes.y - caption.y, hypot(eyes.x - caption.x, eyes.z - caption.z)) * 180 / .pi
+        #expect(degreesDown > 12 && degreesDown < 22, "The remote starts at 23°, not \(degreesDown)°")
     }
 
     @Test func anUprightVideoFitsTheSameSeat() throws {
@@ -96,7 +101,7 @@ struct TheaterTests {
     }
 
     @Test func onlyARoomGetsDimmed() throws {
-        let shade = try #require(scene.root.first { $0.components[ModelSortGroupComponent.self]?.order == -1 })
+        let shade = try #require(self.shade)
         func percentDimmed(_ surroundings: ViewingSettings.Surroundings, layout: VideoLayout = VideoLayout(), showsScreen: Bool = true) -> Float? {
             arrange(ViewingSettings(surroundings: surroundings, dimming: 0.7), layout: layout, showsScreen: showsScreen)
             for _ in 0..<200 { scene.dim(over: 1 / 90) }

@@ -3,8 +3,8 @@ import XCTest
 /// Uses the app the way its owner does, with the stand-in companion and the videos that
 /// `companion/tests/demo_videos.py` draws. The tests run in order, each picking up where the last one left off.
 ///
-/// If `.github/screenshots.py` is running on the Mac, it takes a picture at each stop, and the tests check that what
-/// should be on it is there. With `TEST_RUNNER_EXPECTS_PICTURES=1` for xcodebuild they fail without it.
+/// If `.github/screenshots.py` is running on the Mac, it takes pictures at each stop, and the tests check that what
+/// should be on them is there. With `TEST_RUNNER_EXPECTS_PICTURES=1` for xcodebuild they fail without it.
 ///
 /// They aren't `async`, because XCTest can't stop such a test at its first failure.
 final class TourTests: XCTestCase {
@@ -31,7 +31,7 @@ final class TourTests: XCTestCase {
         }
         code.tap()
         code.typeText("123456")
-        picture("2-1-pairing", describing: app)
+        picture("2-1-pairing")
         app.buttons["Pair"].tap()
         XCTAssert(forget.waitForExistence(timeout: Self.patience))
         picture("2-2-settings")
@@ -44,41 +44,48 @@ final class TourTests: XCTestCase {
         // The system copies them in the background, and on a busy Mac that has to wait until nothing else wants to run.
         let deadline = Date.now + Self.patience * 5
         for title in Self.titles { XCTAssert(card(title, in: app).waitForExistence(timeout: max(1, deadline.timeIntervalSinceNow)), title) }
-        picture("4-library", describing: app)
+        picture("4-library")
     }
 
     @MainActor
     func test2WatchInTheWindow() {
-        let app = launch()
+        var app = launch()
         XCTAssert(card("Sunset", in: app).waitForExistence(timeout: Self.patience))
         card("Sunset", in: app).tap()
         XCTAssert(back(in: app).waitForExistence(timeout: Self.patience))
-        pause(in: app)
-        let window = picture("5-1-player", describing: app)
-        XCTAssert(window?.showsSunsetInPlayer != false, "The window should show the video")
+        see("5-1-player", "The window should show the video") { $0.showsSunsetInPlayer }
+
+        // While a video plays, the system's player hides its controls, and a test can't tell. Once it's paused they stay, and
+        // the theater's remote is always there for that.
+        app = launch()
+        _ = enterTheater(with: "Sunset", in: app)
+        app.buttons["Pause"].firstMatch.tap()
+        XCTAssert(app.buttons["Play"].firstMatch.waitForExistence(timeout: Self.patience))
+        leaveTheater(in: app, picture: "5-2-paused")
+        XCTAssert(playButton(in: app).wait(for: \.label, toEqual: "Play", timeout: Self.patience), "The video should still be paused")
 
         // The theater is among the player's environments, and leaving it leads back to the same video.
         let theater = anything("ReVision Theater", in: app)
         open(app.switches["UIA.LinearMediaKit.PlaybackControls.environment-picker"].firstMatch, toShow: theater)
-        picture("5-2-environments", describing: app)
+        picture("5-3-environments")
         theater.tap()
         XCTAssert(anything("Leave theater", in: app).waitForExistence(timeout: Self.patience))
-        XCTAssert(picture("5-3-theater")?.showsSunset != false, "The screen should show the video")
-        leaveTheater(in: app, picture: "5-4-window")
+        see("5-4-theater", "The screen should show the video") { $0.showsSunset }
+        leaveTheater(in: app, picture: "5-5-window")
 
         // ReVision's own tab, under the player's controls, leads there too. The second visit has to go like the first,
         // although the window that closed for that one lives on behind the scenes.
         let watch = app.buttons["Watch in the theater"].firstMatch
         open(app.buttons["Viewing"].firstMatch, toShow: watch)
-        picture("5-5-viewing", describing: app)
+        picture("5-6-viewing")
         watch.tap()
         XCTAssert(anything("Leave theater", in: app).waitForExistence(timeout: Self.patience))
         XCTAssert(back(in: app).waitForNonExistence(timeout: Self.patience), "Only the remote should be open")
-        XCTAssert(picture("5-6-theater-again")?.showsSunset != false, "The screen should show the video again")
-        leaveTheater(in: app, picture: "5-7-window-again")
+        see("5-7-theater-again", "The screen should show the video again") { $0.showsSunset }
+        leaveTheater(in: app, picture: "5-8-window-again")
 
         open(back(in: app), toShow: card("Sunset", in: app))
-        picture("5-8-library")
+        picture("5-9-library")
     }
 
     @MainActor
@@ -87,21 +94,17 @@ final class TourTests: XCTestCase {
         XCTAssert(card("Sunset", in: app).waitForExistence(timeout: Self.patience))
         let room = picture("6-1-room")
         let options = enterTheater(with: "Sunset", in: app)
-        let theater = picture("6-2-theater", describing: app)
-        XCTAssert(theater?.showsSunset != false, "The screen should show the video")
-        if let room, let theater { XCTAssertLessThan(theater.wall, room.wall * 0.7, "The room should be dimmed") }
+        see("6-2-theater", "The screen should show the video, in a dimmed room") { $0.showsSunset && $0.wall < (room?.wall ?? 0) * 0.7 }
 
         options.tap()
         for (index, seat) in ["Cinema", "Plane seat", "Lying down", "Front row"].enumerated() {
             app.buttons[seat].firstMatch.tap()
-            let view = picture("7-\(index + 1)-\(seat)")
             // Someone lying down has it above them, where this picture doesn't reach.
-            if seat != "Lying down" { XCTAssert(view?.showsSunset != false, "\(seat) should show the video") }
+            see("7-\(index + 1)-\(seat)", "\(seat) should show the video") { $0.showsSunset || seat == "Lying down" }
         }
         for (index, surroundings) in ["Void", "Stars", "Dusk"].enumerated() {
             app.buttons[surroundings].firstMatch.tap()
-            let view = picture("8-\(index + 1)-\(surroundings)")
-            XCTAssert(view?.showsSunset != false, "\(surroundings) should show the video")
+            see("8-\(index + 1)-\(surroundings)", "\(surroundings) should show the video") { $0.showsSunset }
         }
 
         // Leaving brings the window back, still playing the same video.
@@ -112,10 +115,10 @@ final class TourTests: XCTestCase {
     func test4WatchAllAround() {
         var app = launch()
         _ = enterTheater(with: "Swimming", in: app)
-        XCTAssert(picture("180", after: 6)?.showsReef != false, "The reef should be all around")
+        see("180", "The reef should be all around") { $0.showsReef }
         app = launch()
         _ = enterTheater(with: "Alone", in: app)
-        XCTAssert(picture("360", after: 6)?.showsDesert != false, "The desert should be all around")
+        see("360", "The desert should be all around") { $0.showsDesert }
     }
 
     /// The Digital Crown closes the theater without asking the app, and whoever comes back later needs a window.
@@ -126,9 +129,8 @@ final class TourTests: XCTestCase {
         XCUIDevice.shared.press(.home)
         XCTAssert(back(in: app).waitForExistence(timeout: Self.patience), "The video should be waiting in the window")
         XCTAssert(anything("Leave theater", in: app).waitForNonExistence(timeout: Self.patience), "The remote should be gone")
-        XCTAssert(playButton(in: app).wait(for: \.label, toEqual: "Play", timeout: 30), "The video should have paused")
-        let window = picture("10-window", describing: app)
-        XCTAssert(window?.showsSunsetInPlayer != false, "The window should be where the viewer is looking")
+        XCTAssert(playButton(in: app).wait(for: \.label, toEqual: "Play", timeout: Self.patience), "The video should have paused")
+        see("10-window", "The window should be where the viewer is looking") { $0.showsSunsetInPlayer }
     }
 
     /// The library can have other surroundings too. Each time they open a space, in a style that has to fit.
@@ -136,14 +138,12 @@ final class TourTests: XCTestCase {
     func test6ChangeTheSurroundings() {
         let app = launch()
         XCTAssert(anything("Surroundings", in: app).waitForExistence(timeout: Self.patience))
-        let room = picture("11-1-room")
+        let room = picture("11-1-room")?.wall ?? 0
         for (index, (choice, light)) in [("Dimmed room", 0.1...0.7), ("Stars", 0...0.1), ("Dimmed room", 0.1...0.7)].enumerated() {
             choose(choice, in: app)
-            let view = picture("11-\(index + 2)-\(choice)", after: 6)
-            if let room, let view { XCTAssert(light.contains(view.wall / room.wall), "\(choice) should be around the library") }
+            see("11-\(index + 2)-\(choice)", "\(choice) should be around the library") { light.contains($0.wall / room) }
             choose("Off", in: app)
-            let after = picture("11-\(index + 2)-off", after: 6)
-            if let room, let after { XCTAssertGreaterThan(after.wall, room.wall * 0.9, "The room should be back") }
+            see("11-\(index + 2)-off", "The room should be back") { $0.wall > room * 0.9 }
         }
     }
 
@@ -193,27 +193,12 @@ final class TourTests: XCTestCase {
         app.buttons["UIA.LinearMediaKit.PlaybackControls.toggle-playback"].firstMatch
     }
 
-    /// Pauses the video, which keeps the player's controls on screen.
-    @MainActor
-    private func pause(in app: XCUIApplication) {
-        let button = playButton(in: app)
-        use(button) { button.wait(for: \.label, toEqual: "Play", timeout: 15) }
-    }
-
-    /// Taps one of the player's controls and waits for what it leads to.
+    /// Taps one of a paused player's controls until what it leads to is there.
     @MainActor
     private func open(_ control: XCUIElement, toShow content: XCUIElement) {
-        use(control) { content.waitForExistence(timeout: 15) }
-    }
-
-    /// Taps one of the player's controls until that has worked. While the video plays they fade away, though a test can't tell,
-    /// and then the first tap only brings them back. On a busy Mac they're gone again before a second one, unless it comes with
-    /// the first.
-    @MainActor
-    private func use(_ control: XCUIElement, until hasWorked: () -> Bool) {
-        for attempt in 0..<8 {
-            if control.exists { if attempt % 2 == 0 { control.tap() } else { control.doubleTap() } }
-            if hasWorked() { return }
+        for _ in 0..<4 {
+            control.tap()
+            if content.waitForExistence(timeout: 60) { return }
         }
         XCTFail("\(control) doesn't work")
     }
@@ -238,11 +223,22 @@ final class TourTests: XCTestCase {
         leave.tap()
         XCTAssert(app.otherElements["Video"].firstMatch.waitForExistence(timeout: Self.patience))
         XCTAssert(leave.waitForNonExistence(timeout: Self.patience))
-        let window = picture(name, describing: app)
-        XCTAssert(window?.showsSunsetInPlayer != false, "The window should be back where the viewer is looking")
+        see(name, "The window should be back where the viewer is looking") { $0.showsSunsetInPlayer }
     }
 
     // MARK: Looking around
+
+    /// Looks until everything is as it should be, twice in a row: once could be on the way to something else.
+    @MainActor
+    private func see(_ name: String, _ expectation: String, if isRight: (Sight) -> Bool) {
+        let deadline = Date.now + Self.patience
+        var times = 0
+        while let sight = picture(name) {
+            times = isRight(sight) ? times + 1 : 0
+            if times == 2 { return }
+            if Date.now > deadline { return XCTFail(expectation) }
+        }
+    }
 
     /// Gives things a moment to settle, then asks the Mac for a picture. Returns nil if it isn't taking any.
     @MainActor @discardableResult

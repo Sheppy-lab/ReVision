@@ -4,7 +4,7 @@ import Testing
 
 @testable import ReVision
 
-/// The stand-in companion, started with `python3 companion/tests/serve_for_tests.py 8733`.
+/// The stand-in companion, started the way the README says.
 private enum TestCompanion {
     static let address = URL(string: "http://127.0.0.1:8733")!
 
@@ -100,8 +100,9 @@ struct SavingTests {
         looking.cancel()
         #expect(await eventually { mac.nearby.isEmpty })
 
-        // It goes by a name like "my-mac.local", and by a number that someone might type instead.
+        // It goes by a name, and by a number that someone might type instead.
         let name = try #require(address.host())
+        #expect(name.hasSuffix(".local"), "serve_for_tests.py should be told what this Mac is called")
         let number = try #require(MacConnection.address(from: number(of: name)))
         for address in [address, number] {
             #expect(try await CompanionClient(address: address).hello() == "Test Mac", "\(address)")

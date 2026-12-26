@@ -77,10 +77,10 @@ swift test --package-path ReVisionCore
 python3 -m unittest discover companion/tests
 ```
 
-The app's own tests run in the Vision Pro simulator. Some of them save videos from a stand-in companion, which has to be running first, with a few made-up videos to offer:
+The app's own tests run in the Vision Pro simulator. Some of them save videos from a stand-in companion, which has to be running first, with a few made-up videos to offer. If macOS asks whether ReVision may find devices on your local network, allow it.
 
 ```sh
 python3 companion/tests/demo_videos.py demo
-FAKE_CATALOG=demo/catalog.json python3 companion/tests/serve_for_tests.py 8733 &
+FAKE_CATALOG=demo/catalog.json python3 companion/tests/serve_for_tests.py 8733 "$(scutil --get LocalHostName).local" &
 xcodebuild test -project ReVision.xcodeproj -scheme ReVision -destination 'platform=visionOS Simulator,name=Apple Vision Pro'
 ```

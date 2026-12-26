@@ -111,7 +111,7 @@ struct SurroundingsMenu: View {
                 model.preferences.viewing.surroundings = choice
                 choices += 1
             } else {
-                Task { await actions.closeSpace() }
+                Task { await model.stage.closeBackdrop(with: actions) }
             }
         }
     }

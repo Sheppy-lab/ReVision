@@ -26,7 +26,7 @@ struct StageTests {
     }
 
     /// At every moment, however long the windows take, and without any detours.
-    @Test(arguments: [0.1, 1.2, 2.5], [0.1, 0.5, 4])
+    @Test(arguments: [0.1, 1.2, 2.5, 5], [0.1, 0.5, 4])
     func theDigitalCrownLeadsBackToThePausedVideo(windowGoes: Double, windowComes: Double) async {
         for moment in stride(from: 0.0, through: 6, by: 0.1) {
             let headset = PretendHeadset(pace: .init(windowComes: windowComes, windowGoes: windowGoes, spaceGoes: windowGoes / 2))
@@ -37,6 +37,20 @@ struct StageTests {
             await headset.pass(seconds: 2 * (windowComes + windowGoes) + windowGoes / 2 + 0.5)
             #expect(headset.whatIsOpen == ["main"] && !headset.isPlaying && headset.mishaps.isEmpty, "\(moment) s: \(headset)")
         }
+    }
+
+    /// It's of no use without the theater. But it can't be closed while it's the only one, so the main window has to come back.
+    @Test func theRemoteIsNeverAllThatIsLeft() async {
+        let headset = PretendHeadset(pace: .init(spaceGoes: 0.3))
+        headset.countsWhatIsGoing = false
+        await headset.start()
+        headset.watchInTheater()
+        await headset.pass(seconds: 1.1)  // the space is there, and the remote is coming
+        headset.pressDigitalCrown()
+        await headset.pass(seconds: 0.35)
+        headset.closeWindow(.main)  // just before the remote is there
+        await headset.pass(seconds: 40)
+        #expect(headset.whatIsOpen == ["main"] && !headset.isPlaying && headset.problems.isEmpty, "\(headset)")
     }
 
     @Test func changingOnesMindIsFine() async {
@@ -51,15 +65,15 @@ struct StageTests {
         #expect(headset.whatIsOpen == ["remote", "theater"] && headset.isPlaying, "\(headset)")
     }
 
-    /// The app is still busy with the first time then.
-    @Test func changingOnesMindTwiceIsFineToo() async {
-        for moment in stride(from: 0.6, through: 2.6, by: 0.05) {
+    /// The app may still be busy with the first time then: it waits for up to ten seconds until something has closed.
+    @Test(arguments: [2.0, 9]) func changingOnesMindTwiceIsFineToo(after seconds: Double) async {
+        for moment in stride(from: 0.6, through: 2.6, by: 0.1) {
             let headset = PretendHeadset(pace: .init(windowComes: 0.5, windowGoes: 1, spaceComes: 0.5, spaceGoes: 0.1))
             await headset.start()
             headset.watchInTheater()
             await headset.pass(seconds: 0.9)
             headset.pressDigitalCrown()
-            await headset.pass(seconds: 2)
+            await headset.pass(seconds: seconds)
             headset.watchInTheater()
             await headset.pass(seconds: moment)
             headset.pressDigitalCrown()
@@ -91,24 +105,36 @@ struct StageTests {
         #expect(headset.whatIsOpen == ["remote", "theater"] && headset.isPlaying && headset.mishaps.isEmpty, "\(headset)")
     }
 
-    @Test func tappingAgainHelpsIfVisionOSIgnoresARequest() async {
+    @Test(arguments: ["entering", "leaving", "the Digital Crown", "tapping the screen"])
+    func aRequestThatVisionOSMissesIsRepeated(when moment: String) async {
         let headset = PretendHeadset()
         await headset.start()
-        headset.watchInTheater()
+        if moment != "entering" {
+            headset.watchInTheater()
+            await headset.pass(seconds: 10)
+        }
+        if moment == "tapping the screen" {
+            headset.closeWindow(.remote)
+            await headset.pass(seconds: 1)
+        }
+        headset.missNextRequest()
+        switch moment {
+        case "entering": headset.watchInTheater()
+        case "leaving": headset.leave()
+        case "tapping the screen": headset.tapScreen()
+        default: headset.pressDigitalCrown()
+        }
         await headset.pass(seconds: 10)
-        headset.closeWindow(.remote)
-        await headset.pass(seconds: 1)
-        headset.ignoresNextRequest = true
-        headset.tapScreen()
-        await headset.pass(seconds: 2)
-        headset.tapScreen()
-        await headset.pass(seconds: 20)
-        #expect(headset.whatIsOpen == ["remote", "theater"] && headset.mishaps.isEmpty, "\(headset)")
+        let isTheater = moment == "entering" || moment == "tapping the screen"
+        #expect(headset.whatIsOpen == (isTheater ? ["remote", "theater"] : ["main"]), "\(headset)")
+        #expect(headset.problems.isEmpty && headset.mishaps.isEmpty, "\(headset)")
     }
 
-    @Test(arguments: [0.5, 2.5]) func leavingBeforeTheTheaterIsThereWorksToo(windowGoes: Double) async {
+    @Test(arguments: [0.5, 2.5], [false, true])
+    func leavingBeforeTheTheaterIsThereWorksToo(windowGoes: Double, isTheSpaceComing: Bool) async {
         let headset = PretendHeadset(pace: .init(windowComes: 0.1, windowGoes: windowGoes, spaceComes: 8))
         await headset.start()
+        if !isTheSpaceComing { headset.getOutOfSorts() }
         headset.chooseSurroundings()
         await headset.pass(seconds: 0.5)
         headset.watchInTheater()
@@ -160,6 +186,24 @@ struct StageTests {
         #expect(headset.whatIsOpen == ["remote", "theater"] && !headset.isPlaying, "\(headset)")
     }
 
+    @Test(arguments: [0.5, 0.9, 5]) func surroundingsCanBeTurnedOffAtAnyTime(after seconds: Double) async {
+        let headset = PretendHeadset()  // it takes a second until they're there
+        await headset.start()
+        headset.chooseSurroundings()
+        await headset.pass(seconds: seconds)
+        headset.turnOffSurroundings()
+        await headset.pass(seconds: 5)
+        #expect(headset.whatIsOpen == ["main"] && headset.problems.isEmpty, "\(headset)")
+
+        // The theater isn't surroundings.
+        headset.chooseSurroundings()
+        await headset.pass(seconds: seconds)
+        headset.watchInTheater()
+        headset.turnOffSurroundings()
+        await headset.pass(seconds: 10)
+        #expect(headset.whatIsOpen == ["remote", "theater"] && headset.isPlaying, "\(headset)")
+    }
+
     /// There'd be no way out of them, except for the Digital Crown.
     @Test func surroundingsGoWithTheWindow() async {
         let headset = PretendHeadset(pace: .init(spaceComes: 3))
@@ -188,7 +232,11 @@ struct StageTests {
         headset.watchInTheater()
         await headset.pass(seconds: 10)
         headset.leave()
-        while !headset.closeWindow(.main) { await headset.pass(seconds: seconds) }
+        var tries = 0
+        while !headset.closeWindow(.main), tries < 100 {
+            tries += 1
+            await headset.pass(seconds: seconds)
+        }
         await headset.pass(seconds: 20)
         #expect(headset.whatIsOpen.isEmpty && !headset.isPlaying, "\(headset)")
     }
@@ -207,7 +255,7 @@ struct StageTests {
             for _ in 0..<Int.random(in: 1...10, using: &dice) {
                 let moves = [
                     { headset.watchInTheater(whilePlaying: headset.isPlaying) }, headset.leave, headset.pressDigitalCrown, headset.tapScreen, headset.chooseSurroundings,
-                    headset.turnOffSurroundings, headset.openFromHomeView, headset.getOutOfSorts,
+                    headset.turnOffSurroundings, headset.openFromHomeView, headset.getOutOfSorts, headset.missNextRequest,
                     { headset.closeWindow(.main) }, { headset.closeWindow(.remote) },
                 ]
                 for move in moves.shuffled(using: &dice) where move() { break }  // the first one that's possible at the moment
@@ -240,11 +288,16 @@ private final class PretendHeadset: StageActions, @MainActor CustomStringConvert
     private(set) var mishaps: [String] = []
     /// Whether the next space won't open, for reasons of visionOS's own.
     private var isOutOfSorts = false
+    /// Whether visionOS will miss the next request for a window, or has. Once an evening is enough.
+    private var isInattentive = false, wasInattentive = false
+    /// The window that it missed a request for.
+    private var missed: Stage.Window?
+    /// Whether everything had closed by the time the app asked again. Then only the viewer can open it.
+    private var isHelpless = false
     /// Whether a scene that's about to go still counts when visionOS makes sure that it isn't closing the last one.
     var countsWhatIsGoing = true
-    /// Whether an app with nothing open asks for a window in vain.
+    /// Whether an app with nothing open asks for a window in vain. It's often asleep before it gets to ask.
     var losesRequests = true
-    var ignoresNextRequest = false
 
     private let clock = PretendClock()
     private let pace: Pace
@@ -288,7 +341,7 @@ private final class PretendHeadset: StageActions, @MainActor CustomStringConvert
     var problems: [String] {
         let isTheater = stage.space == .theater
         var problems: [String] = []
-        if windows.isEmpty, closedByViewer.isEmpty { problems.append("no window") }
+        if windows.isEmpty, closedByViewer.isEmpty, !isHelpless { problems.append("no window") }
         if windows.values.contains(where: { $0.kind == (isTheater ? .main : .remote) }) { problems.append("the wrong window") }
         if windows.isEmpty, !isTheater, isPlaying { problems.append("sound from nowhere") }
         if windows.isEmpty, !isTheater, space != .closed { problems.append("stranded in the surroundings") }
@@ -348,10 +401,10 @@ private final class PretendHeadset: StageActions, @MainActor CustomStringConvert
         return true
     }
 
-    func turnOffSurroundings() -> Bool {
-        guard hasOpen(.main), stage.space == .backdrop, space == .open else { return false }
+    @discardableResult func turnOffSurroundings() -> Bool {
+        guard hasOpen(.main), stage.space == .backdrop else { return false }
         tell("no surroundings")
-        clock.start { [self] in await closeSpace() }
+        clock.start { [self] in await stage.closeBackdrop(with: self) }
         return true
     }
 
@@ -377,14 +430,25 @@ private final class PretendHeadset: StageActions, @MainActor CustomStringConvert
         return true
     }
 
+    @discardableResult func missNextRequest() -> Bool {
+        guard !wasInattentive else { return false }
+        (isInattentive, wasInattentive) = (true, true)
+        return true
+    }
+
     // MARK: What visionOS does
 
     func open(_ kind: Stage.Window) {
         if !isNeeded(kind) { mishaps.append("asked for the \(kind) for nothing at \(clock.now)") }
+        // The app puts it above the remote if there's one, and that has to stay for it.
+        if kind == .main, stage.hasRemote, !hasOpen(.remote), !closedByViewer.contains(.remote) {
+            mishaps.append("put the \(kind) above a remote that's about to go at \(clock.now)")
+        }
         let isAnythingOpen = space == .open || space == .going || windows.values.contains { $0.state == .open || $0.state == .going }
-        guard !ignoresNextRequest, isAnythingOpen || !losesRequests else {
+        guard !isInattentive, isAnythingOpen || !losesRequests else {
             tell("asked for the \(kind) in vain")
-            ignoresNextRequest = false
+            if isInattentive { missed = kind } else if missed == kind { isHelpless = true }
+            isInattentive = false
             return
         }
         bring(kind)
@@ -403,6 +467,7 @@ private final class PretendHeadset: StageActions, @MainActor CustomStringConvert
             windows[name]?.state = .open
             if name == surprise { surprise = nil }
             closedByViewer.remove(kind)
+            (missed, isHelpless) = (nil, false)
             stage.opened(kind, name: name)
             if kind == .main { clock.start { [self] in await stage.handOverToRemote(with: self) } }  // what its view does first
         }
@@ -411,6 +476,9 @@ private final class PretendHeadset: StageActions, @MainActor CustomStringConvert
 
     func close(_ kind: Stage.Window) {
         if isNeeded(kind) { mishaps.append("closed the \(kind) although it's needed at \(clock.now)") }
+        if kind == .main, !windows.values.contains(where: { $0.kind == .remote && $0.state != .coming }), closedByViewer.isEmpty {
+            mishaps.append("closed the main window without the remote at \(clock.now)")
+        }
         for (name, window) in windows where window == (kind, .open) {
             let others = windows.filter { $0.key != name && ($0.value.state == .open || $0.value.state == .going && countsWhatIsGoing) }
             guard !others.isEmpty || space == .open || space == .going && countsWhatIsGoing else { return }
