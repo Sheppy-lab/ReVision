@@ -38,7 +38,7 @@ final class Probe {
 struct StyleApp: App {
     private let probe = Probe.shared
 
-    var body: some Scene {
+    var body: some SwiftUI.Scene {
         WindowGroup(id: "main") { Control() }
             .defaultSize(width: 500, height: 200)
 
