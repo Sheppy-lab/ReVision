@@ -59,6 +59,7 @@ final class TourTests: XCTestCase {
         // the theater's remote is always there for that.
         app = launch()
         _ = enterTheater(with: "Sunset", in: app)
+        expectCaptions(on: false, in: app).tap()
         app.buttons["Pause"].firstMatch.tap()
         XCTAssert(app.buttons["Play"].firstMatch.waitForExistence(timeout: Self.patience))
         leaveTheater(in: app, picture: "5-2-paused")
@@ -71,6 +72,7 @@ final class TourTests: XCTestCase {
         theater.tap()
         XCTAssert(anything("Leave theater", in: app).waitForExistence(timeout: Self.patience))
         see("5-4-theater", "The screen should show the video") { $0.showsSunset }
+        expectCaptions(on: true, in: app).tap()
         leaveTheater(in: app, picture: "5-5-window")
 
         // ReVision's own tab, under the player's controls, leads there too. The second visit has to go like the first,
@@ -82,6 +84,7 @@ final class TourTests: XCTestCase {
         XCTAssert(anything("Leave theater", in: app).waitForExistence(timeout: Self.patience))
         XCTAssert(back(in: app).waitForNonExistence(timeout: Self.patience), "Only the remote should be open")
         see("5-7-theater-again", "The screen should show the video again") { $0.showsSunset }
+        expectCaptions(on: false, in: app)
         leaveTheater(in: app, picture: "5-8-window-again")
 
         open(back(in: app), toShow: card("Sunset", in: app))
@@ -224,6 +227,15 @@ final class TourTests: XCTestCase {
         let options = anything("Viewing options", in: app)
         XCTAssert(options.waitForExistence(timeout: Self.patience))
         return options
+    }
+
+    /// Makes sure that captions are as they were left, and returns the remote's switch for them.
+    @MainActor @discardableResult
+    private func expectCaptions(on isOn: Bool, in app: XCUIApplication) -> XCUIElement {
+        let captions = anything("Captions", in: app)
+        XCTAssert(captions.wait(for: \.isEnabled, toEqual: true, timeout: Self.patience), "The video should have captions")
+        XCTAssertEqual(captions.value as? String, isOn ? "1" : "0", "Nobody has turned captions \(isOn ? "off" : "on")")
+        return captions
     }
 
     /// Trades the theater for the window. While the video plays, the player's buttons may have faded, but not the video.

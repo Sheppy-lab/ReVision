@@ -50,8 +50,6 @@ edit("App/AppModel.swift", ("import SwiftUI\n", "import SwiftUI\nimport os\n"), 
             await until { stage.space == .closed && !stage.hasRemote }
             await wait(10)
         }
-        Playback.captionMode = mode
-        if mode == "by-hand" { playback.player.appliesMediaSelectionCriteriaAutomatically = false }
         preferences.showsCaptions = false
         await until { library.items.contains { $0.title.hasPrefix("Sunset") } }
         await wait(5)
@@ -98,8 +96,6 @@ edit("App/AppModel.swift", ("import SwiftUI\n", "import SwiftUI\nimport os\n"), 
 edit("App/Player/Playback.swift", ("import AVFoundation\n", "import AVFoundation\nimport MediaAccessibility\nimport os\n"), ("""    var hasCaptions: Bool { captions != nil }
 """, """    var hasCaptions: Bool { captions != nil }
 
-    static var captionMode = ""
-
     var captionState: String {
         guard let item = player.currentItem else { return "no video" }
         guard let captions else { return "no captions" }
@@ -108,32 +104,17 @@ edit("App/Player/Playback.swift", ("import AVFoundation\n", "import AVFoundation
         let what = selected.map { "\\($0.displayName)\\($0 == captions.option ? "" : " (not ours)")\\($0.hasMediaCharacteristic(.containsOnlyForcedSubtitles) ? " (forced only)" : "")" } ?? "nothing"
         return "selected \\(what), automatic \\(media.mediaSelectionCriteriaCanBeAppliedAutomatically(to: captions.group)), heard \\(caption ?? "nothing"), preference \\(preferences.showsCaptions), system \\(MACaptionAppearanceGetDisplayType(.user).rawValue), playing \\(isPlaying)"
     }
-
-    func windowIsShowing() {
-        guard Self.captionMode == "again" else { return }
-        Task {
-            try? await Task.sleep(for: .seconds(2))
-            selectCaptions()
-        }
-    }
-"""), ("""            preferences.showsCaptions = newValue
-""", """            preferences.showsCaptions = newValue
-            if Self.captionMode == "system" { MACaptionAppearanceSetDisplayType(.user, newValue ? .alwaysOn : .automatic) }
 """), ("""            self.captions = captions
 """, """            self.captions = captions
             for option in captions?.group.options ?? [] {
                 Logger().notice("CAPTIONS option \\(option.displayName, privacy: .public), language \\(option.extendedLanguageTag ?? "none", privacy: .public), forced only \\(option.hasMediaCharacteristic(.containsOnlyForcedSubtitles), privacy: .public), default \\(option == captions?.group.defaultOption, privacy: .public)")
             }
 """), ("""        guard let captions, let current = player.currentItem else { return }
-        preferences.showsCaptions = """, """        guard let captions, let current = player.currentItem else { return }
+        let selected = """, """        guard let captions, let current = player.currentItem else { return }
         Logger().notice("CAPTIONS taking over the choice")
-        preferences.showsCaptions = """))
+        let selected = """))
 edit("App/Theater/RemoteWindow.swift", ("import SwiftUI\n", "import SwiftUI\nimport os\n"), ("""        .fixedSize(horizontal: false, vertical: true)  // the window grows only as far as this could shrink
-""", """        .fixedSize(horizontal: false, vertical: Playback.captionMode != "again")
+""", """        .fixedSize(horizontal: false, vertical: true)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { Logger().notice("CAPTIONS height of the remote's content \\(Double($0), privacy: .public)") }
         .onReceive(NotificationCenter.default.publisher(for: .init("OPTIONS"))) { _ in withAnimation { isAdjusting.toggle() } }
-"""))
-edit("App/Player/PlayerView.swift", ("""        controller.player = model.playback.player
-""", """        controller.player = model.playback.player
-        model.playback.windowIsShowing()
 """))

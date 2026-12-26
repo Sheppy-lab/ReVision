@@ -15,7 +15,7 @@ final class Playback {
     private(set) var skipped: SkipSegment?
     private(set) var problem: String?
     /// The video's captions, if it has any.
-    private var captions: Captions?
+    private var captions: Choice?
     /// The caption on screen, for the curved theater screen, which can't draw its own.
     private(set) var caption: String?
     /// How many quarter turns clockwise put the frames upright. Phones store some videos on their side or upside down.
@@ -60,6 +60,8 @@ final class Playback {
     init(library: Library, preferences: Preferences) {
         self.library = library
         self.preferences = preferences
+        // Otherwise the system goes by rules of its own whenever a video comes to the window, and turns captions on or off there.
+        player.appliesMediaSelectionCriteriaAutomatically = false
         // The player outlives every window, so nothing here needs to be undone.
         player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 4), queue: .main) { [weak self] time in
             MainActor.assumeIsolated { self?.tick(time.seconds) }
@@ -73,9 +75,9 @@ final class Playback {
         captionReader.onCaption = { [weak self] in self?.caption = $0 }
     }
 
-    private struct Captions {
+    /// What a video has to offer in several languages, and what suits the viewer best.
+    private struct Choice {
         var group: AVMediaSelectionGroup
-        /// The ones in the language that suits the viewer best.
         var option: AVMediaSelectionOption
     }
 
@@ -182,7 +184,8 @@ final class Playback {
     func noticeChoices() {
         if player.defaultRate != speed { speed = player.defaultRate }
         guard let captions, let current = player.currentItem else { return }
-        preferences.showsCaptions = current.currentMediaSelection.selectedMediaOption(in: captions.group) != nil
+        let selected = current.currentMediaSelection.selectedMediaOption(in: captions.group)
+        preferences.showsCaptions = selected.map { !$0.hasMediaCharacteristic(.containsOnlyForcedSubtitles) } ?? false
     }
 
     func saveProgress() {
@@ -197,7 +200,8 @@ final class Playback {
         do {
             let asset = try await PlayableAsset.make(from: library.mediaURL(for: item), layout: item.layout)
             let length = try await asset.load(.duration).seconds
-            let captions = await findCaptions(in: asset)
+            let sound = await findChoice(of: .audible, except: .describesVideoForAccessibility, in: asset)
+            let captions = await findChoice(of: .legible, except: .containsOnlyForcedSubtitles, in: asset)
             let picture = try await asset.loadTracks(withMediaType: .video).first?.load(.preferredTransform, .mediaCharacteristics)
             guard isCurrent(item) else { return }
             if length.isFinite, length > 0 { duration = length }
@@ -206,6 +210,7 @@ final class Playback {
             let playerItem = AVPlayerItem(asset: asset)
             playerItem.externalMetadata = metadata(for: item)
             playerItem.add(captionReader.output)
+            if let sound { playerItem.select(sound.option, in: sound.group) }
             problem = nil
             itemObservation = playerItem.observe(\.status) { [weak self] _, _ in
                 Task { @MainActor in self?.statusChanged() }
@@ -257,10 +262,12 @@ final class Playback {
         if !isPlaying { saveProgress() }
     }
 
-    private func findCaptions(in asset: AVAsset) async -> Captions? {
-        guard let group = try? await asset.loadMediaSelectionGroup(for: .legible) else { return nil }
-        let suited = AVMediaSelectionGroup.mediaSelectionOptions(from: group.options, filteredAndSortedAccordingToPreferredLanguages: Locale.preferredLanguages)
-        return (suited.first ?? group.options.first).map { Captions(group: group, option: $0) }
+    private func findChoice(of kind: AVMediaCharacteristic, except special: AVMediaCharacteristic, in asset: AVAsset) async -> Choice? {
+        guard let group = try? await asset.loadMediaSelectionGroup(for: kind) else { return nil }
+        let options = AVMediaSelectionGroup.mediaSelectionOptions(from: group.options, withoutMediaCharacteristics: [special])
+        let suited = AVMediaSelectionGroup.mediaSelectionOptions(from: options, filteredAndSortedAccordingToPreferredLanguages: Locale.preferredLanguages)
+        let usual = options.first { $0 == group.defaultOption } ?? options.first
+        return (suited.first ?? usual).map { Choice(group: group, option: $0) }
     }
 
     private func selectCaptions() {

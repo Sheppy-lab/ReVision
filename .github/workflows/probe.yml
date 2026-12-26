@@ -892,7 +892,7 @@ jobs:
             -derivedDataPath build -only-testing:ReVisionUITests/TourTests/test1PairAndSave | grep -E "error:|Test Case"
       - name: Let the app walk around by itself
         run: |
-          for mode in as-is by-hand again system; do
+          for mode in tour; do
             echo "$(date -u +%T) $mode"
             SIMCTL_CHILD_CAPTIONS=$mode xcrun simctl launch --terminate-running-process "$DEVICE" com.sheppylab.ReVision
             for _ in $(seq 150); do [ -f "screenshots/$mode-done.png" ] && break; sleep 2; done

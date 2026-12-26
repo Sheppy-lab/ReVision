@@ -73,7 +73,10 @@ else:
 subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(path), "-frames:v", "1", str(folder / "source.jpg")], check=True)
 if "--embed-subs" in sys.argv and path.suffix == ".mp4":
     captions, plain = folder / "source.en.srt", path.rename(folder / "source.plain.mp4")
-    captions.write_text(f"1\n00:00:00,000 --> 00:00:{duration - 1:02},900\nHello from the captions\n")
+    # A line every four seconds, about as often as people speak. It's always the same one, so that tests don't have to be quick.
+    clock = "{:02}:{:02}:{:02},{}".format
+    times = [(clock(0, *divmod(start, 60), "000"), clock(0, *divmod(min(start + 4, duration) - 1, 60), "900")) for start in range(0, duration, 4)]
+    captions.write_text("\n".join(f"{number}\n{start} --> {end}\nHello from the captions\n" for number, (start, end) in enumerate(times, 1)))
     combine = ["-i", str(plain), "-i", str(captions), "-map", "0", "-map", "1", "-c", "copy", "-c:s", "mov_text"]
     subprocess.run(["ffmpeg", "-v", "error", "-y", *combine, "-metadata:s:s:0", "language=eng", str(path)], check=True)
 print(f"REVISION-FILE {path}", flush=True)

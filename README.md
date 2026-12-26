@@ -21,7 +21,7 @@ YouTube changes often, and yt-dlp is updated to match, so keeping downloads work
 
 ## Setting up
 
-You need a Mac with [Homebrew](https://brew.sh) and Xcode 26 or later, on the same network as your Vision Pro.
+You need a Vision Pro with visionOS 26 or later and, on the same network, a Mac with Apple silicon, [Homebrew](https://brew.sh) and Xcode 26 or later.
 
 1. **Start the companion.** In Terminal:
 

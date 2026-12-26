@@ -53,6 +53,21 @@ struct StageTests {
         #expect(headset.whatIsOpen == ["main"] && !headset.isPlaying && headset.problems.isEmpty, "\(headset)")
     }
 
+    /// Once everything has closed, it's too late to ask for a window.
+    @Test func theDigitalCrownCanOvertakeTheRemote() async {
+        for moment in stride(from: 0.0, through: 2.5, by: 0.1) {
+            let headset = PretendHeadset(pace: .init(windowGoes: 2, spaceGoes: 0.3))
+            await headset.start()
+            headset.watchInTheater()
+            await headset.pass(seconds: 10)
+            headset.leave()
+            await headset.pass(seconds: moment)
+            headset.pressDigitalCrown()
+            await headset.pass(seconds: 10)
+            #expect(headset.whatIsOpen == ["main"] && headset.problems.isEmpty && headset.mishaps.isEmpty, "\(moment) s: \(headset)")
+        }
+    }
+
     @Test func changingOnesMindIsFine() async {
         let headset = PretendHeadset(pace: .init(windowComes: 1.7, windowGoes: 1.2, spaceComes: 0.5))
         await headset.start()

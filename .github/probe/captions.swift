@@ -1,33 +1,58 @@
-// Temporary, added to TourTests.swift. What the system player's own menu does to the captions.
+// Temporary, added to TourTests.swift. Turns captions on and off with the system player's own menu, and with the remote.
 extension TourTests {
     @MainActor func test7CaptionsMenu() {
         let app = launch()
         _ = enterTheater(with: "Sunset", in: app)
+        expectCaptions(on: false, in: app)
         app.buttons["Pause"].firstMatch.tap()
         XCTAssert(app.buttons["Play"].firstMatch.waitForExistence(timeout: 60))
         leaveTheater(in: app, picture: "menu-0")
-        app.descendants(matching: .any)["UIA.LinearMediaKit.MoreMenu.more-menu-selection"].firstMatch.tap()
-        picture("menu-1", after: 4, describing: app)
-        func tapFirst(_ names: [String], picture name: String) {
-            for text in names {
-                let entry = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", text)).firstMatch
-                if entry.waitForExistence(timeout: 5) {
-                    print("MENU taps \(text): \(entry.label)")
-                    entry.tap()
-                    picture(name, after: 4, describing: app)
-                    return
-                }
-            }
-            print("MENU has none of \(names)")
-        }
-        tapFirst(["Subtitles", "Captions"], picture: "menu-2")
-        tapFirst(["English", "Unknown language", "On"], picture: "menu-3")
+
+        choose(["On", "English"], step: "1", in: app)
+        visitTheater(expecting: true, step: "2", in: app)
+        choose(["Off"], step: "3", in: app)
+        visitTheater(expecting: false, step: "4", in: app)
+        // The other way round: the remote turns them on, and the menu should know.
         let theater = anything("ReVision Theater", in: app)
         open(app.switches["UIA.LinearMediaKit.PlaybackControls.environment-picker"].firstMatch, toShow: theater)
         theater.tap()
         XCTAssert(anything("Leave theater", in: app).waitForExistence(timeout: 60))
-        picture("menu-4-theater", after: 5)
-        leaveTheater(in: app, picture: "menu-5-window")
-        picture("menu-6-window", after: 5)
+        anything("Captions", in: app).tap()
+        picture("menu-5-theater-on", after: 4)
+        leaveTheater(in: app, picture: "menu-6-window-on")
+        choose([], step: "7", in: app)
+    }
+
+    /// Opens the menu, tells what's selected in it, and picks one of these.
+    @MainActor private func choose(_ names: [String], step: String, in app: XCUIApplication) {
+        app.descendants(matching: .any)["UIA.LinearMediaKit.MoreMenu.more-menu-selection"].firstMatch.tap()
+        let subtitles = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Subtitles' OR label BEGINSWITH 'Captions'")).firstMatch
+        XCTAssert(subtitles.waitForExistence(timeout: 60))
+        subtitles.tap()
+        picture("menu-\(step)-before", after: 4, describing: app)
+        for button in app.buttons.allElementsBoundByIndex where button.isSelected { print("MENU \(step) selected: \(button.label)") }
+        for name in names {
+            let entry = app.buttons.matching(NSPredicate(format: "label == %@", name)).firstMatch
+            guard entry.exists else { continue }
+            print("MENU \(step) taps \(name)")
+            entry.tap()
+            picture("menu-\(step)-after", after: 6)
+            return
+        }
+        print("MENU \(step) has none of \(names)")
+    }
+
+    @MainActor private func visitTheater(expecting isOn: Bool, step: String, in app: XCUIApplication) {
+        let theater = anything("ReVision Theater", in: app)
+        for _ in 0..<3 where !theater.exists {
+            app.switches["UIA.LinearMediaKit.PlaybackControls.environment-picker"].firstMatch.tap()
+            _ = theater.waitForExistence(timeout: 30)
+        }
+        theater.tap()
+        XCTAssert(anything("Leave theater", in: app).waitForExistence(timeout: 60))
+        Thread.sleep(forTimeInterval: 3)
+        print("MENU \(step) in the theater, captions should be \(isOn), and the remote says \(anything("Captions", in: app).value ?? "nothing")")
+        picture("menu-\(step)-theater", after: 3)
+        leaveTheater(in: app, picture: "menu-\(step)-window")
     }
 }
