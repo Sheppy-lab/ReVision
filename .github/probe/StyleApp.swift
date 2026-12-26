@@ -81,9 +81,13 @@ struct Control: View {
 
     private func pause(_ milliseconds: Int) async { try? await Task.sleep(for: .milliseconds(milliseconds)) }
 
-    /// closing N: the space closes N ms after a change. twice N: it changes back N ms later. after N: it changes N ms after the space has opened.
+    /// meanwhile N: the style changes N ms after the space was asked to close. closing N: the space closes N ms after a change.
+    /// twice N: it changes back N ms later. after N: it changes N ms after the space has opened.
     private static let cases: [(way: String, before: Look, after: Look, delay: Int)] = {
         var all: [(way: String, before: Look, after: Look, delay: Int)] = []
+        for delay in [200, 50, 400] {
+            all += [("meanwhile", .mixed, .full, delay), ("meanwhile", .full, .mixed, delay), ("meanwhile", .mixed, .progressive, delay), ("meanwhile", .progressive, .mixed, delay)]
+        }
         for delay in [2500, 2000, 1500, 1000, 600, 300] {
             all += [("closing", .mixed, .full, delay), ("closing", .full, .mixed, delay), ("closing", .mixed, .progressive, delay), ("closing", .progressive, .mixed, delay)]
         }
@@ -141,9 +145,14 @@ struct Control: View {
     private func visit(_ way: String, _ before: Look, _ after: Look, _ delay: Int, name: String) async {
         await open(as: before)
         if way != "after" { await pause(3000) } else { await pause(delay) }
-        probe.look = after
+        if way != "meanwhile" { probe.look = after }
         var seen = ""
-        if way != "closing" {
+        if way == "meanwhile" {
+            Task {
+                await pause(delay)
+                probe.look = after
+            }
+        } else if way != "closing" {
             if way == "twice" {
                 await pause(delay)
                 probe.look = before
