@@ -63,7 +63,7 @@ struct TheaterSpace: View {
         let dimming = viewing.surroundings == .room && !model.isVideoAllAround ? viewing.dimming : 0
         // Multiplying by white changes nothing. Where there's no room to dim, the system has to be told so, or it
         // darkens the picture.
-        return .colorMultiply(Color(.sRGBLinear, white: Double(1 - dimming)))
+        return .colorMultiply(Color(white: Double(1 - dimming)))
     }
 
     private var nowPlaying: NowPlaying {
