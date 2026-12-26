@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 /// The videos on this headset.
 @Observable
 final class Library {
-    private(set) var items: [LibraryItem]
+    private(set) var items: [SavedVideo]
     /// Goes up when a thumbnail is drawn after its video was added, so views know to look again.
     private(set) var thumbnailVersion = 0
 
@@ -20,10 +20,10 @@ final class Library {
         items.reduce(0) { $0 + $1.byteCount }
     }
 
-    func mediaURL(for item: LibraryItem) -> URL { store.mediaURL(for: item) }
-    func thumbnailURL(for item: LibraryItem) -> URL { store.thumbnailURL(for: item.id) }
+    func mediaURL(for item: SavedVideo) -> URL { store.mediaURL(for: item) }
+    func thumbnailURL(for item: SavedVideo) -> URL { store.thumbnailURL(for: item.id) }
 
-    func add(_ item: LibraryItem, movingMediaFrom source: URL, thumbnail: Data?) throws {
+    func add(_ item: SavedVideo, movingMediaFrom source: URL, thumbnail: Data?) throws {
         try store.add(item, movingMediaFrom: source, thumbnail: thumbnail)
         items.removeAll { $0.id == item.id }
         items.insert(item, at: 0)
@@ -36,13 +36,13 @@ final class Library {
         }
     }
 
-    func update(_ id: LibraryItem.ID, _ change: (inout LibraryItem) -> Void) {
+    func update(_ id: SavedVideo.ID, _ change: (inout SavedVideo) -> Void) {
         guard let index = items.firstIndex(where: { $0.id == id }) else { return }
         change(&items[index])
         try? store.save(items[index])
     }
 
-    func delete(_ item: LibraryItem) {
+    func delete(_ item: SavedVideo) {
         try? store.delete(item.id)
         items.removeAll { $0.id == item.id }
     }
@@ -60,7 +60,7 @@ private nonisolated struct ImportedVideo: Sendable {
         var errorDescription: String? { "Vision Pro can't play this kind of video." }
     }
 
-    var item: LibraryItem
+    var item: SavedVideo
     var copy: URL
 
     @concurrent
@@ -79,7 +79,7 @@ private nonisolated struct ImportedVideo: Sendable {
             let duration = try await asset.load(.duration).seconds
             let title = source.deletingPathExtension().lastPathComponent
             let bytes = try copy.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-            let item = LibraryItem(
+            let item = SavedVideo(
                 title: title, duration: duration, fileName: "video.\(source.pathExtension)", byteCount: Int64(bytes),
                 width: Int(size.width), height: Int(size.height), layout: VideoLayout(guessedFromTitle: title))
             return ImportedVideo(item: item, copy: copy)

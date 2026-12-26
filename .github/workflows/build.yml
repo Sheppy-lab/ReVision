@@ -7,6 +7,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   mac:
     name: Companion and core
@@ -31,7 +35,11 @@ jobs:
       - uses: actions/checkout@v5
       - run: brew install ffmpeg
       - name: Start a companion for the app to talk to
-        run: python3 companion/tests/serve_for_tests.py 8733 > companion.log 2>&1 &
+        run: |
+          ffmpeg -v error -f lavfi -i testsrc2=size=1280x720:rate=30 -f lavfi -i sine=frequency=220 -t 180 \
+            -c:v libx264 -preset veryfast -pix_fmt yuv420p -c:a aac sample.mp4
+          FAKE_MEDIA=$PWD/sample.mp4 FAKE_DURATION=180 python3 companion/tests/serve_for_tests.py 8733 > companion.log 2>&1 &
+          python3 .github/screenshots.py screenshots > /dev/null 2>&1 &
       - name: Build and test
         run: >
           set -o pipefail;
@@ -40,6 +48,9 @@ jobs:
           -destination 'platform=visionOS Simulator,name=Apple Vision Pro'
           -derivedDataPath build
           | tee build.log
-      - name: Say what went wrong
-        if: failure()
-        run: python3 .github/workflows/errors.py build.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots-${{ matrix.runner }}
+          path: screenshots
+          if-no-files-found: ignore

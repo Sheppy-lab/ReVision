@@ -19,11 +19,11 @@ public struct LibraryStore: Sendable {
     }
 
     /// Everything in the library, newest first. Folders without readable details are ignored.
-    public func load() -> [LibraryItem] {
+    public func load() -> [SavedVideo] {
         let folders = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
         return folders.compactMap { folder in
             guard let data = try? Data(contentsOf: folder.appending(path: "item.json")),
-                let item = try? JSONDecoder().decode(LibraryItem.self, from: data),
+                let item = try? JSONDecoder().decode(SavedVideo.self, from: data),
                 FileManager.default.fileExists(atPath: mediaURL(for: item).path)
             else { return nil }
             return item
@@ -32,7 +32,7 @@ public struct LibraryStore: Sendable {
     }
 
     /// Moves a finished file into the library.
-    public func add(_ item: LibraryItem, movingMediaFrom source: URL, thumbnail: Data?) throws {
+    public func add(_ item: SavedVideo, movingMediaFrom source: URL, thumbnail: Data?) throws {
         let folder = folder(for: item.id)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         do {
@@ -49,23 +49,23 @@ public struct LibraryStore: Sendable {
         }
     }
 
-    public func save(_ item: LibraryItem) throws {
+    public func save(_ item: SavedVideo) throws {
         try JSONEncoder().encode(item).write(to: folder(for: item.id).appending(path: "item.json"), options: .atomic)
     }
 
-    public func delete(_ id: LibraryItem.ID) throws {
+    public func delete(_ id: SavedVideo.ID) throws {
         try FileManager.default.removeItem(at: folder(for: id))
     }
 
-    public func mediaURL(for item: LibraryItem) -> URL {
+    public func mediaURL(for item: SavedVideo) -> URL {
         folder(for: item.id).appending(path: item.fileName)
     }
 
-    public func thumbnailURL(for id: LibraryItem.ID) -> URL {
+    public func thumbnailURL(for id: SavedVideo.ID) -> URL {
         folder(for: id).appending(path: "thumbnail.jpg")
     }
 
-    private func folder(for id: LibraryItem.ID) -> URL {
+    private func folder(for id: SavedVideo.ID) -> URL {
         root.appending(path: id.uuidString)
     }
 }

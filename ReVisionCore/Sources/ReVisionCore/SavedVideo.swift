@@ -1,7 +1,7 @@
 import Foundation
 
 /// A video kept on the headset.
-public struct LibraryItem: Codable, Identifiable, Hashable, Sendable {
+public struct SavedVideo: Codable, Identifiable, Hashable, Sendable {
     public var id: UUID
     /// The YouTube ID, or nil for a video that came from Files.
     public var videoID: String?

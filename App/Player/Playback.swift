@@ -7,7 +7,7 @@ import UIKit
 final class Playback {
     let player = AVPlayer()
 
-    private(set) var item: LibraryItem?
+    private(set) var item: SavedVideo?
     private(set) var time = 0.0
     private(set) var duration = 0.0
     private(set) var isPlaying = false
@@ -63,7 +63,7 @@ final class Playback {
         item?.chapters.last { $0.start <= time }
     }
 
-    func open(_ item: LibraryItem, at time: Double) {
+    func open(_ item: SavedVideo, at time: Double) {
         self.item = item
         self.time = time
         duration = item.duration ?? 0
@@ -122,7 +122,7 @@ final class Playback {
 
     // MARK: Inside
 
-    private func load(_ item: LibraryItem, at time: Double) async {
+    private func load(_ item: SavedVideo, at time: Double) async {
         do {
             let asset = try await PlayableAsset.make(from: library.mediaURL(for: item), layout: item.layout)
             let length = try await asset.load(.duration).seconds
@@ -173,7 +173,7 @@ final class Playback {
         if !showsCaptions { caption = nil }
     }
 
-    private func metadata(for item: LibraryItem) -> [AVMetadataItem] {
+    private func metadata(for item: SavedVideo) -> [AVMetadataItem] {
         func entry(_ identifier: AVMetadataIdentifier, _ value: any NSCopying & NSObjectProtocol) -> AVMetadataItem {
             let entry = AVMutableMetadataItem()
             entry.identifier = identifier
@@ -191,7 +191,7 @@ final class Playback {
 }
 
 /// Listens to the caption track and passes on its text.
-private final class CaptionReader: NSObject, AVPlayerItemLegibleOutputPushDelegate {
+@MainActor private final class CaptionReader: NSObject, AVPlayerItemLegibleOutputPushDelegate {
     var onCaption: (String?) -> Void = { _ in }
 
     /// A player item keeps its outputs, so each one gets its own.

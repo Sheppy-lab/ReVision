@@ -34,7 +34,7 @@ if video_id == "livestream_":
         {
             "title": os.environ.get("FAKE_TITLE", "A test video"),
             "channel": os.environ.get("FAKE_CHANNEL", "Test Channel"),
-            "duration": 2,
+            "duration": float(os.environ.get("FAKE_DURATION", 2)),
             "upload_date": "20260214",
             "chapters": [{"start_time": 0, "end_time": 1, "title": "One"}, {"start_time": 1, "end_time": 2, "title": "Two"}],
         }

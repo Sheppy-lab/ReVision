@@ -46,7 +46,7 @@ final class AppModel {
         return preferences.viewing.surroundings == .room && !isImmersiveVideo ? .mixed : .full
     }
 
-    func play(_ item: LibraryItem, fromStart: Bool = false) {
+    func play(_ item: SavedVideo, fromStart: Bool = false) {
         browser.pause()
         playback.open(item, at: fromStart ? 0 : item.resumeTime)
     }

@@ -74,9 +74,9 @@ public struct PendingDownload: Codable, Identifiable, Equatable, Sendable {
     }
 
     /// The library entry for the finished file.
-    public func libraryItem(byteCount: Int64) -> LibraryItem {
+    public func savedVideo(byteCount: Int64) -> SavedVideo {
         let title = video?.title ?? link.videoID
-        return LibraryItem(
+        return SavedVideo(
             id: id, videoID: link.videoID, title: title, channel: video?.channel, duration: video?.duration,
             byteCount: byteCount, width: media?.width, height: media?.height, chapters: video?.chapters ?? [],
             skipSegments: video?.segments ?? [], layout: VideoLayout(guessedFromTitle: title), resumeTime: link.startTime ?? 0)

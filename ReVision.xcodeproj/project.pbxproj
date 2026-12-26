@@ -18,11 +18,19 @@
 			remoteGlobalIDString = 5E0000000000000000000010;
 			remoteInfo = ReVision;
 		};
+		5E00000000000000000000D3 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 5E0000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 5E0000000000000000000010;
+			remoteInfo = ReVision;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
 		5E0000000000000000000021 /* ReVision.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ReVision.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		5E0000000000000000000022 /* ReVisionTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ReVisionTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		5E0000000000000000000023 /* ReVisionUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ReVisionUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -49,6 +57,11 @@
 			path = AppTests;
 			sourceTree = "<group>";
 		};
+		5E0000000000000000000033 /* UITests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = UITests;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -67,6 +80,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		5E0000000000000000000043 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -75,6 +95,7 @@
 			children = (
 				5E0000000000000000000031 /* App */,
 				5E0000000000000000000032 /* AppTests */,
+				5E0000000000000000000033 /* UITests */,
 				5E0000000000000000000003 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -84,6 +105,7 @@
 			children = (
 				5E0000000000000000000021 /* ReVision.app */,
 				5E0000000000000000000022 /* ReVisionTests.xctest */,
+				5E0000000000000000000023 /* ReVisionUITests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -135,6 +157,27 @@
 			productReference = 5E0000000000000000000022 /* ReVisionTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
 		};
+		5E0000000000000000000012 /* ReVisionUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 5E0000000000000000000073 /* Build configuration list for PBXNativeTarget "ReVisionUITests" */;
+			buildPhases = (
+				5E0000000000000000000053 /* Sources */,
+				5E0000000000000000000043 /* Frameworks */,
+				5E0000000000000000000063 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				5E00000000000000000000D4 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				5E0000000000000000000033 /* UITests */,
+			);
+			name = ReVisionUITests;
+			productName = ReVisionUITests;
+			productReference = 5E0000000000000000000023 /* ReVisionUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -149,6 +192,10 @@
 						CreatedOnToolsVersion = 26.0;
 					};
 					5E0000000000000000000011 = {
+						CreatedOnToolsVersion = 26.0;
+						TestTargetID = 5E0000000000000000000010;
+					};
+					5E0000000000000000000012 = {
 						CreatedOnToolsVersion = 26.0;
 						TestTargetID = 5E0000000000000000000010;
 					};
@@ -173,6 +220,7 @@
 			targets = (
 				5E0000000000000000000010 /* ReVision */,
 				5E0000000000000000000011 /* ReVisionTests */,
+				5E0000000000000000000012 /* ReVisionUITests */,
 			);
 		};
 /* End PBXProject section */
@@ -186,6 +234,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		5E0000000000000000000062 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5E0000000000000000000063 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -209,6 +264,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		5E0000000000000000000053 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -216,6 +278,11 @@
 			isa = PBXTargetDependency;
 			target = 5E0000000000000000000010 /* ReVision */;
 			targetProxy = 5E00000000000000000000D1 /* PBXContainerItemProxy */;
+		};
+		5E00000000000000000000D4 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 5E0000000000000000000010 /* ReVision */;
+			targetProxy = 5E00000000000000000000D3 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -337,6 +404,30 @@
 			};
 			name = Release;
 		};
+		5E0000000000000000000087 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.sheppylab.ReVisionUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "xros xrsimulator";
+				TEST_TARGET_NAME = ReVision;
+			};
+			name = Debug;
+		};
+		5E0000000000000000000088 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.sheppylab.ReVisionUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "xros xrsimulator";
+				TEST_TARGET_NAME = ReVision;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -363,6 +454,15 @@
 			buildConfigurations = (
 				5E0000000000000000000085 /* Debug */,
 				5E0000000000000000000086 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		5E0000000000000000000073 /* Build configuration list for PBXNativeTarget "ReVisionUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5E0000000000000000000087 /* Debug */,
+				5E0000000000000000000088 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

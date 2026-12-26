@@ -40,6 +40,17 @@
                ReferencedContainer = "container:ReVision.xcodeproj">
             </BuildableReference>
          </TestableReference>
+         <TestableReference
+            skipped = "NO"
+            parallelizable = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "5E0000000000000000000012"
+               BuildableName = "ReVisionUITests.xctest"
+               BlueprintName = "ReVisionUITests"
+               ReferencedContainer = "container:ReVision.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
       </Testables>
    </TestAction>
    <LaunchAction

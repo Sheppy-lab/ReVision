@@ -31,7 +31,7 @@ struct PendingDownloadTests {
         download.copied(250)
         #expect(download.progress == 0.25)
 
-        let item = download.libraryItem(byteCount: 1000)
+        let item = download.savedVideo(byteCount: 1000)
         #expect(item.id == download.id && item.title == "Reef VR180" && item.resumeTime == 12)
         #expect(item.layout == VideoLayout(eyes: .sideBySide, shape: .dome180))
         #expect(item.skipSegments == [SkipSegment(start: 1, end: 9, category: .sponsor)])
@@ -78,7 +78,7 @@ struct CompanionClientTests {
         let (media, _) = try await URLSession.shared.data(for: client.mediaRequest(for: download.jobID!))
         #expect(Int64(media.count) == download.media?.bytes)
         #expect(try await client.thumbnail(for: download.jobID!).starts(with: [0xFF, 0xD8]))
-        #expect(download.libraryItem(byteCount: 1).title == "A test video")
+        #expect(download.savedVideo(byteCount: 1).title == "A test video")
 
         try await client.remove(download.jobID!)
         await #expect(throws: CompanionError.jobMissing) { try await client.job(download.jobID!) }

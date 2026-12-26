@@ -16,8 +16,8 @@ struct LibraryTests {
     @Test func keepsVideosBetweenLaunches() throws {
         defer { try? FileManager.default.removeItem(at: folder) }
         let store = try LibraryStore(root: folder.appending(path: "Library"))
-        var old = LibraryItem(title: "Old", addedAt: Date(timeIntervalSince1970: 1))
-        let new = LibraryItem(
+        var old = SavedVideo(title: "Old", addedAt: Date(timeIntervalSince1970: 1))
+        let new = SavedVideo(
             videoID: "dQw4w9WgXcQ", title: "New", duration: 100, addedAt: Date(timeIntervalSince1970: 2), fileName: "video.mov",
             chapters: [Chapter(start: 0, end: 5, title: "Start")],
             skipSegments: [SkipSegment(start: 1, end: 4, category: .sponsor)],
@@ -40,8 +40,8 @@ struct LibraryTests {
     @Test func damagedFoldersDontHideTheRest() throws {
         defer { try? FileManager.default.removeItem(at: folder) }
         let store = try LibraryStore(root: folder.appending(path: "Library"))
-        let good = LibraryItem(title: "Good", addedAt: Date(timeIntervalSince1970: 1))
-        let missingMedia = LibraryItem(title: "No file")
+        let good = SavedVideo(title: "Good", addedAt: Date(timeIntervalSince1970: 1))
+        let missingMedia = SavedVideo(title: "No file")
         try store.add(good, movingMediaFrom: makeMedia(), thumbnail: nil)
         try store.add(missingMedia, movingMediaFrom: makeMedia(), thumbnail: nil)
         try FileManager.default.removeItem(at: store.mediaURL(for: missingMedia))
@@ -53,13 +53,13 @@ struct LibraryTests {
         defer { try? FileManager.default.removeItem(at: folder) }
         let store = try LibraryStore(root: folder.appending(path: "Library"))
         #expect(throws: (any Error).self) {
-            try store.add(LibraryItem(title: "x"), movingMediaFrom: folder.appending(path: "missing"), thumbnail: nil)
+            try store.add(SavedVideo(title: "x"), movingMediaFrom: folder.appending(path: "missing"), thumbnail: nil)
         }
         #expect(try FileManager.default.contentsOfDirectory(atPath: store.root.path).isEmpty)
     }
 
     @Test func remembersWhereYouStopped() {
-        var item = LibraryItem(title: "x", duration: 1000)
+        var item = SavedVideo(title: "x", duration: 1000)
         item.recordPlayback(at: 300)
         #expect(item.resumeTime == 300 && item.watchedFraction == 0.3)
         item.recordPlayback(at: 2)  // barely started
@@ -67,10 +67,10 @@ struct LibraryTests {
         item.recordPlayback(at: 990)  // credits
         #expect(item.resumeTime == 0)
 
-        var clip = LibraryItem(title: "short", duration: 60)
+        var clip = SavedVideo(title: "short", duration: 60)
         clip.recordPlayback(at: 50)
         #expect(clip.resumeTime == 50)
-        var unknown = LibraryItem(title: "no duration")
+        var unknown = SavedVideo(title: "no duration")
         unknown.recordPlayback(at: 50)
         #expect(unknown.resumeTime == 50 && unknown.watchedFraction == nil)
     }

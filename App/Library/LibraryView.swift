@@ -155,7 +155,7 @@ private struct DownloadRow: View {
 
 private struct VideoCard: View {
     @Environment(AppModel.self) private var model
-    let item: LibraryItem
+    let item: SavedVideo
 
     var body: some View {
         Button {

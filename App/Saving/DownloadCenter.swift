@@ -132,7 +132,7 @@ final class DownloadCenter {
         case .finished(let file):
             do {
                 let bytes = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-                let item = download.libraryItem(byteCount: Int64(bytes))
+                let item = download.savedVideo(byteCount: Int64(bytes))
                 try library.add(item, movingMediaFrom: file, thumbnail: thumbnails[id])
                 finish(download)
             } catch {
