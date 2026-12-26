@@ -358,6 +358,76 @@ jobs:
             xcrun simctl terminate "$DEVICE" com.sheppylab.ReVision 2>/dev/null || true
           done
 
+  network:
+    name: Reach the Mac over the network (${{ matrix.runner }})
+    if: contains(inputs.parts, 'network')
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(inputs.runners) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v5
+      - run: brew install ffmpeg
+      - name: Start a companion for the app to talk to
+        run: |
+          name="$(scutil --get LocalHostName).local"
+          echo "This Mac is $name, $(ipconfig getifaddr en0)"; dscacheutil -q host -a name "$name"
+          python3 companion/tests/demo_videos.py demo &
+          FAKE_CATALOG=$PWD/demo/catalog.json python3 companion/tests/serve_for_tests.py 8733 "$name" > companion.log 2>&1 &
+          python3 .github/screenshots.py screenshots > /dev/null 2>&1 &
+      # The first time an app looks around the local network, macOS asks about it on the Mac's own screen. Until someone
+      # answers, the app doesn't find the companion.
+      - name: Answer for whoever sits at the Mac
+        run: |
+          osascript <<'END' > answers.log 2>&1 &
+          repeat
+            try
+              tell application "System Events" to tell process "UserNotificationCenter"
+                repeat with question in windows
+                  if exists button "Allow" of question then
+                    log (value of static text 1 of question as text)
+                    click button "Allow" of question
+                  end if
+                end repeat
+              end tell
+            end try
+            delay 5
+          end repeat
+          END
+      # Now and then a fresh Mac has no simulators yet.
+      - name: Build
+        run: |
+          device=$(xcrun simctl list devices available | grep -E '^ +Apple Vision Pro' | tail -1 | grep -oE '[0-9A-F]{8}-[0-9A-F-]{27}' || true)
+          [ -n "$device" ] || device=$(xcrun simctl create 'Apple Vision Pro' 'Apple Vision Pro')
+          echo "DEVICE=$device" >> "$GITHUB_ENV"
+          set -o pipefail
+          xcodebuild build-for-testing -project ReVision.xcodeproj -scheme ReVision -destination "platform=visionOS Simulator,id=$device" \
+            -derivedDataPath build | grep -E "error:|warning:|\*\* " | sort -u | tee build.log || { grep "error:" build.log | sed -E 's/^.*\/(App|AppTests|UITests)\//::error::\1\//'; exit 1; }
+      - name: Start the simulator
+        run: xcrun simctl bootstatus "$DEVICE" -b | tail -1; curl -s "http://$(scutil --get LocalHostName).local:8733/v1/hello"
+      - name: Test the parts
+        run: |
+          xcodebuild test-without-building -only-testing:ReVisionTests/SavingTests -project ReVision.xcodeproj -scheme ReVision \
+            -destination "platform=visionOS Simulator,id=$DEVICE" -derivedDataPath build | grep -E "Test |↳|error:|recorded an issue" || true
+      - name: Walk through the first stop
+        run: |
+          xcodebuild test-without-building -only-testing:ReVisionUITests/TourTests/test1PairAndSave -project ReVision.xcodeproj -scheme ReVision \
+            -destination "platform=visionOS Simulator,id=$DEVICE" -derivedDataPath build | grep -E "error:|Test Case|^    t = "
+      - name: Print small copies of the screenshots
+        if: always()
+        run: |
+          cat companion.log answers.log
+          shopt -s nullglob
+          for text in screenshots/*.txt; do echo "TEXT $(basename "$text" .txt)"; cat "$text"; echo; done
+          for picture in screenshots/*.png; do
+            sips --resampleHeightWidthMax 700 -s format jpeg -s formatOptions 45 "$picture" --out small.jpg > /dev/null
+            echo "PICTURE $(basename "$picture" .png)"
+            base64 -b 4000 -i small.jpg
+            echo "END PICTURE"
+          done
+
   backdrop:
     name: Surroundings of the library (${{ matrix.runner }}, ${{ matrix.way }} way)
     if: contains(inputs.parts, 'backdrop')

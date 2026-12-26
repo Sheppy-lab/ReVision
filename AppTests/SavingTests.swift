@@ -91,13 +91,31 @@ struct SavingTests {
         #expect(downloads.downloads.count == 1 && downloads.downloads.first?.isFailed == false, "asking again replaces the failed try")
     }
 
-    @Test func theMacTurnsUpByItself() async {
+    @Test func theMacTurnsUpByItself() async throws {
         let looking = Task { await mac.look() }
         // The first time, macOS asks whether it may, and somebody has to notice.
-        #expect(await eventually(within: .seconds(900)) { mac.nearby.contains { $0.name == "Test Mac" && $0.address == TestCompanion.address } }, "\(mac.nearby)")
+        #expect(await eventually(within: .seconds(900)) { mac.nearby.contains { $0.name == "Test Mac" } }, "\(mac.nearby)")
         #expect(!mac.isLookingForbidden)
+        let address = try #require(mac.nearby.first { $0.name == "Test Mac" }).address
         looking.cancel()
         #expect(await eventually { mac.nearby.isEmpty })
+
+        // It goes by a name like "my-mac.local", and by a number that someone might type instead.
+        let number = try #require(MacConnection.address(from: try number(of: try #require(address.host()))))
+        for address in [address, number] {
+            #expect(try await CompanionClient(address: address).hello() == "Test Mac", "\(address)")
+        }
+    }
+
+    /// The network address behind a name.
+    private func number(of name: String) throws -> String {
+        var hints = addrinfo()
+        hints.ai_family = AF_INET
+        var addresses: UnsafeMutablePointer<addrinfo>?
+        try #require(getaddrinfo(name, nil, &hints, &addresses) == 0)
+        defer { freeaddrinfo(addresses) }
+        let address = try #require(addresses?.pointee.ai_addr)
+        return address.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { String(cString: inet_ntoa($0.pointee.sin_addr)) }
     }
 
     @Test func pairingAgainPicksUpWhereItStopped() async throws {

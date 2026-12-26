@@ -39,7 +39,8 @@ jobs:
       - name: Start a companion for the app to talk to
         run: |
           python3 companion/tests/demo_videos.py demo &  # done long before the app is built
-          FAKE_CATALOG=$PWD/demo/catalog.json python3 companion/tests/serve_for_tests.py 8733 > companion.log 2>&1 &
+          # A headset reaches the Mac over the network, where other rules apply than within the Mac.
+          FAKE_CATALOG=$PWD/demo/catalog.json python3 companion/tests/serve_for_tests.py 8733 "$(scutil --get LocalHostName).local" > companion.log 2>&1 &
           python3 .github/screenshots.py screenshots > /dev/null 2>&1 &
       # The first time an app looks around the local network, macOS asks about it on the Mac's own screen. Until someone
       # answers, the app doesn't find the companion.

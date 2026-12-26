@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Runs the real companion with the stand-in yt-dlp, for the app's own tests.
 
-    python3 serve_for_tests.py [port]
+    python3 serve_for_tests.py [port] [name]
 
 The pairing code is always 123456. Prints "listening on <port>" once it's ready. On a Mac it announces
-itself as "Test Mac", the way the real one does.
+itself as "Test Mac", the way the real one does. Nobody else can reach it, unless it's told what this Mac
+is called on the network, such as my-mac.local.
 """
 
 import signal
@@ -24,10 +25,11 @@ downloader = companion.Downloader(
 )
 pairing = companion.Pairing(folder / "devices.json", code="123456", delay=0)
 port = int(sys.argv[1]) if len(sys.argv) > 1 else 0
-server = companion.CompanionServer(("127.0.0.1", port), "Test Mac", pairing)
+name = sys.argv[2] if len(sys.argv) > 2 else "127.0.0.1"
+server = companion.CompanionServer(("127.0.0.1" if name == "127.0.0.1" else "0.0.0.0", port), "Test Mac", pairing)
 server.jobs = companion.JobQueue(folder / "jobs", downloader)
 port = server.server_address[1]
-announcement = companion.advertise("Test Mac", "127.0.0.1", port)
+announcement = companion.advertise("Test Mac", name, port)
 print(f"listening on {port}", flush=True)
 signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
 try:
